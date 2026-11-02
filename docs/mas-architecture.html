@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-agent architecture</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f6f4;
+    --surface: #ffffff;
+    --elevated: #f3f3f1;
+    --text: #1c1c1a;
+    --secondary: #5c5c57;
+    --tertiary: #8a8a84;
+    --stroke: #d9d9d4;
+    --stroke-strong: #c4c4be;
+    --accent: #1d4ed8;
+    --on-accent: #ffffff;
+    --info: #1d4ed8;
+    --success: #157a45;
+    --warning: #b45309;
+    --fill: #eef2ff;
+    --font: "Segoe UI", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1a;
+      --surface: #242422;
+      --elevated: #2c2c29;
+      --text: #f2f2ee;
+      --secondary: #b7b7b0;
+      --tertiary: #8d8d86;
+      --stroke: #3a3a36;
+      --stroke-strong: #4a4a45;
+      --accent: #7aa2ff;
+      --on-accent: #12141a;
+      --info: #7aa2ff;
+      --success: #6dce97;
+      --warning: #e0a15a;
+      --fill: #2a3144;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  main {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 40px 24px 72px;
+  }
+  h1 { font-size: 24px; line-height: 1.25; font-weight: 600; margin: 0; }
+  h2 { font-size: 18px; line-height: 1.3; font-weight: 600; margin: 0; }
+  h3 { font-size: 16px; line-height: 1.35; font-weight: 600; margin: 0; }
+  p { margin: 0; }
+  .lede { color: var(--secondary); margin-top: 8px; }
+  .caption { color: var(--tertiary); font-size: 12px; margin-top: 8px; }
+  section { margin-top: 32px; }
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 28px;
+    margin-top: 28px;
+    align-items: flex-end;
+  }
+  .stat-value { font-size: 28px; font-weight: 600; line-height: 1; }
+  .stat-value.info { color: var(--info); }
+  .stat-value.warning { color: var(--warning); }
+  .stat-label { color: var(--secondary); font-size: 12px; margin-top: 6px; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 12px;
+    font-size: 13px;
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--stroke);
+    vertical-align: top;
+  }
+  th {
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--secondary);
+    background: var(--elevated);
+  }
+  tr:last-child td { border-bottom: 0; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr.striped:nth-child(even) td { background: var(--elevated); }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
+  .dot.info { background: var(--info); }
+  .dot.success { background: var(--success); }
+  .dot.neutral { background: var(--tertiary); }
+  .dot.warning { background: var(--warning); }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  button.pill {
+    appearance: none;
+    border: 1px solid var(--stroke-strong);
+    background: transparent;
+    color: var(--text);
+    border-radius: 999px;
+    padding: 4px 12px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button.pill[aria-pressed="true"] {
+    background: var(--text);
+    color: var(--bg);
+    border-color: var(--text);
+  }
+  .card {
+    margin-top: 16px;
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: 8px;
+  }
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--stroke);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .badge {
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--text);
+    color: var(--bg);
+  }
+  .card-body { padding: 16px; }
+  .summary { margin-bottom: 12px; }
+  svg.graph { display: block; width: 100%; height: auto; }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 12px;
+    color: var(--secondary);
+    font-size: 12px;
+  }
+  .split {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 28px;
+    margin-top: 24px;
+  }
+  @media (max-width: 800px) {
+    .split { grid-template-columns: 1fr; }
+  }
+  ol.steps {
+    margin: 12px 0 0;
+    padding-left: 1.2em;
+  }
+  ol.steps li { margin-top: 10px; }
+  ol.steps li:first-child { margin-top: 0; }
+  hr {
+    border: 0;
+    border-top: 1px solid var(--stroke);
+    margin: 32px 0 0;
+  }
+  .callout {
+    background: var(--fill);
+    border: 1px solid var(--stroke);
+    border-radius: 8px;
+    padding: 14px 16px;
+  }
+  .callout.warn { background: color-mix(in srgb, var(--warning) 12%, var(--surface)); }
+  .bars { margin-top: 12px; display: grid; gap: 10px; }
+  .bar-row { display: grid; grid-template-columns: 140px 1fr 48px; gap: 10px; align-items: center; font-size: 13px; }
+  .bar-track { position: relative; height: 22px; background: var(--elevated); border-radius: 4px; }
+  .bar-fill { height: 100%; background: var(--warning); border-radius: 4px; }
+  .bar-ref {
+    position: absolute; top: -4px; bottom: -4px; width: 1px;
+    background: var(--info);
+  }
+  .bar-value { text-align: right; font-variant-numeric: tabular-nums; }
+  .callout h3 { margin-bottom: 6px; }
+  code {
+    font-family: ui-monospace, "Cascadia Code", monospace;
+    font-size: 0.92em;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Multi-agent architecture</h1>
+  <p class="lede">Each system is a star. One parent calls specialized children through function tools. Children do not call each other. They share one OpenAI-compatible model and one Docker container that holds the repository.</p>
+  <p class="caption">Source: src/eval_pipeline/agents/mas — HyperAgent, BOAD, and Librarian runners, plus the Librarian overlays.</p>
+
+  <div class="stats">
+    <div><div class="stat-value">4</div><div class="stat-label">HyperAgent agents</div></div>
+    <div><div class="stat-value">3</div><div class="stat-label">BOAD agents</div></div>
+    <div><div class="stat-value">2</div><div class="stat-label">Standalone Librarian</div></div>
+    <div><div class="stat-value info">1</div><div class="stat-label">Vanilla baseline</div></div>
+  </div>
+
+  <section>
+    <h2>Host systems</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>System</th><th class="num">Agents</th><th>Parent</th><th>Children</th><th>Child lifetime</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="dot info"></span>HyperAgent</td>
+          <td class="num">4</td><td>Planner</td>
+          <td>Navigator, Editor, Executor</td><td>Fresh each call</td>
+        </tr>
+        <tr>
+          <td><span class="dot neutral"></span>BOAD</td>
+          <td class="num">3</td><td>Orchestrator</td>
+          <td>Issue analyzer, Code navigator</td><td>Fresh each call</td>
+        </tr>
+        <tr>
+          <td><span class="dot success"></span>Librarian</td>
+          <td class="num">2</td><td>Main agent</td>
+          <td>Repo Librarian</td><td>One session</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="caption">Vanilla is a single OpenHands agent with no delegation. Caveman, last-N, and RAG variants change prompts or context policy. They do not add roles.</p>
+  </section>
+
+  <section>
+    <h2>Delegation graph</h2>
+    <p class="lede">Arrows are parent-to-child tool calls. A return value comes back as the tool result. It is not a second agent edge.</p>
+    <div class="pills" id="host-pills"></div>
+    <div class="pills" id="overlay-pills"></div>
+    <div class="card">
+      <div class="card-header">
+        <span id="graph-title">HyperAgent</span>
+        <span class="badge" id="graph-count">4 agents</span>
+      </div>
+      <div class="card-body">
+        <p class="summary" id="graph-summary"></p>
+        <svg class="graph" id="graph" role="img" aria-label="Delegation graph"></svg>
+        <div class="legend">
+          <span>Filled node: parent</span>
+          <span>Outlined node: fresh session each call</span>
+          <span>Accent border: one session for the episode</span>
+        </div>
+      </div>
+    </div>
+    <div class="split">
+      <div>
+        <h3 id="roles-title">Roles</h3>
+        <table>
+          <thead>
+            <tr><th>Role</th><th>Lifetime</th><th>Tools</th><th>Returns</th></tr>
+          </thead>
+          <tbody id="roles-body"></tbody>
+        </table>
+      </div>
+      <div>
+        <h3>How a turn runs</h3>
+        <ol class="steps" id="steps"></ol>
+      </div>
+    </div>
+  </section>
+
+  <hr>
+  <section>
+    <h2>What the Librarian changes</h2>
+    <p>The host graph stays the same size. One child is swapped from a fresh session to a SharedSubAgent whose history accumulates across wakes. The persistence ablation turns that child ephemeral again, so the role count does not change.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Registry name</th><th class="num">Agents</th><th>What is swapped</th><th>What stays ephemeral</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="striped"><td><code>hyperagent_librarian</code></td><td class="num">4</td><td>Navigator becomes Librarian</td><td>Editor, Executor</td></tr>
+        <tr class="striped"><td><code>boad_librarian</code></td><td class="num">3</td><td>Code navigator becomes Librarian</td><td>Issue analyzer</td></tr>
+        <tr class="striped"><td><code>hyperagent_exec_librarian</code></td><td class="num">4</td><td>Executor becomes persistent</td><td>Navigator, Editor</td></tr>
+        <tr class="striped"><td><code>librarian</code></td><td class="num">2</td><td>Lookup is the Librarian from the start</td><td>None</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <div class="split">
+    <div>
+      <h3>Two ways a child is created</h3>
+      <table>
+        <thead><tr><th>Mode</th><th>Used by</th><th>History</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><span class="dot neutral"></span><code>CreateMode.NEW</code></td>
+            <td>HyperAgent interns, BOAD sub-agents</td>
+            <td>Discarded after the call</td>
+          </tr>
+          <tr>
+            <td><span class="dot success"></span>SharedSubAgent + UPSERT</td>
+            <td>Librarian, persistent Executor</td>
+            <td>Kept and resumed on the next wake</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="caption">Branching memory drops old viewed text once a character threshold is crossed. Each Librarian wake can also receive a freshness note about files that changed since last time.</p>
+    </div>
+    <div class="callout">
+      <h3>File pointers stay out of the Librarian</h3>
+      <p>On <code>submit_result</code> the Librarian returns path and line-range triples. The harness prints those lines and prepends them to what the parent sees. That file text does not re-enter the Librarian's own conversation, which is why its context stays smaller than a navigator that pastes code into every answer.</p>
+    </div>
+  </div>
+
+  <hr>
+  <section>
+    <h2>Why energy here can exceed the paper</h2>
+    <p>The episode kilojoule tables in the paper are not from this GPU. Section 5.1.2 serves both Qwen3.6 backbones in FP8 on one NVIDIA B200 SXM. This node serves the same FP8 checkpoints on an NVIDIA A100-SXM4-80GB whose NVML power limit is 275 W.</p>
+    <div class="stats">
+      <div><div class="stat-value warning">1.47×</div><div class="stat-label">Output mJ/token, A100 vs B200</div></div>
+      <div><div class="stat-value warning">4.74×</div><div class="stat-label">Uncached input mJ/token</div></div>
+      <div><div class="stat-value warning">2.52×</div><div class="stat-label">Cached input mJ/token</div></div>
+      <div><div class="stat-value">275 W</div><div class="stat-label">This A100 power cap</div></div>
+    </div>
+    <p class="caption">Ratios are Table 2 coefficients for Qwen3.6-35B-A3B, idle-subtracted energy. 30.50 / 6.43, 1.36 / 0.54, and 967 / 660. A ratio of 1 would match the B200.</p>
+
+    <h3>A100 millijoules per token, relative to the paper B200</h3>
+    <div class="bars" role="img" aria-label="A100 energy per token divided by B200 energy per token">
+      <div class="bar-row">
+        <span>Uncached input</span>
+        <div class="bar-track"><div class="bar-fill" style="width:86.2%"></div><div class="bar-ref" style="left:18.2%" title="B200 = 1"></div></div>
+        <span class="bar-value">4.74×</span>
+      </div>
+      <div class="bar-row">
+        <span>Cached input</span>
+        <div class="bar-track"><div class="bar-fill" style="width:45.8%"></div><div class="bar-ref" style="left:18.2%" title="B200 = 1"></div></div>
+        <span class="bar-value">2.52×</span>
+      </div>
+      <div class="bar-row">
+        <span>Output tokens</span>
+        <div class="bar-track"><div class="bar-fill" style="width:26.7%"></div><div class="bar-ref" style="left:18.2%" title="B200 = 1"></div></div>
+        <span class="bar-value">1.47×</span>
+      </div>
+    </div>
+    <p class="caption">Bar length is A100 mJ/token divided by B200 mJ/token, scaled to a maximum of 5.5. The blue mark is parity with the B200. Categories are the paper regression. Source: Table 2, Qwen3.6-35B-A3B on A100 and B200. The 27B backbone was fit only on B200 (3,512 ± 23 mJ per output token), so a 27B run on this A100 has no matching paper coefficient.</p>
+
+    <table>
+      <thead>
+        <tr><th>Token category</th><th class="num">A100 (mJ/tok)</th><th class="num">B200 (mJ/tok)</th><th class="num">A100 / B200</th></tr>
+      </thead>
+      <tbody>
+        <tr class="striped"><td><span class="dot warning"></span>Uncached input</td><td class="num">30.50 ± 1.95</td><td class="num">6.43 ± 1.56</td><td class="num">4.74×</td></tr>
+        <tr class="striped"><td><span class="dot neutral"></span>Cached input</td><td class="num">1.36 ± 0.11</td><td class="num">0.54 ± 0.02</td><td class="num">2.52×</td></tr>
+        <tr class="striped"><td><span class="dot warning"></span>Output</td><td class="num">967 ± 20</td><td class="num">660 ± 8</td><td class="num">1.47×</td></tr>
+      </tbody>
+    </table>
+    <p class="caption">Source: paper Table 2. Fit of idle-subtracted turn energy on uncached, cached, and output counts (Appendix A.1–A.2). R² is 0.979 on A100 and 0.987 on B200. Output is the category that dominates episode energy.</p>
+
+    <h3>Hardware behind those coefficients</h3>
+    <table>
+      <thead>
+        <tr><th></th><th>Paper headline runs</th><th>This machine</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>GPU</td><td>NVIDIA B200 SXM</td><td>NVIDIA A100-SXM4-80GB</td></tr>
+        <tr><td>Architecture</td><td>Blackwell</td><td>Ampere</td></tr>
+        <tr><td>Memory</td><td>180 GB HBM3e</td><td>80 GB HBM2e</td></tr>
+        <tr><td>Memory bandwidth</td><td>7.7 TB/s</td><td>2.04 TB/s</td></tr>
+        <tr><td>Board power</td><td>Up to 1,000 W</td><td>275 W NVML maximum</td></tr>
+        <tr><td>FP8 tensor cores</td><td>4.5 PFLOPS dense</td><td>None</td></tr>
+        <tr><td>Reported energy</td><td>Section 5 tables, one GPU</td><td>NVML /energy, one GPU</td></tr>
+      </tbody>
+    </table>
+    <p class="caption">B200 figures are the HGX B200 SXM datasheet (180 GB, 7.7 TB/s, up to 1,000 W, FP8 dense 4.5 PFLOPS). A100 bandwidth is the SXM 80 GB datasheet (2,039 GB/s, 400 W TDP). The 275 W cap and the idle draw are from nvidia-smi on this host on 8 Oct 2026: default and maximum power limit 275 W, and an idle A100 averaged about 66 W. The paper does not state the power cap of the A100 used for Table 2.</p>
+
+    <div class="callout warn">
+      <h3>Same tokens, higher kilojoules</h3>
+      <p>Table 1’s A3B means (Vanilla 10.31 kJ, BOAD 17.45 kJ, HyperAgent 25.64 kJ) are B200 episode totals. An identical token trace on this A100 lands higher because each output token costs 967 mJ here in the paper’s own A100 fit, against 660 mJ on the B200. Cold prefills, which ephemeral sub-agents pay on every new session, are the wider gap: 30.50 mJ versus 6.43 mJ per uncached input token.</p>
+    </div>
+
+    <h3>What drives the gap</h3>
+    <p><strong>Decode is bandwidth-bound.</strong> B200 HBM3e moves 7.7 TB/s. This A100 HBM2e moves 2.04 TB/s. The A100 stays busy longer for the same output tokens. Energy is power times time, so the B200’s higher wattage still uses fewer joules per token because the token finishes sooner. That is the 967 versus 660 mJ output gap.</p>
+    <p style="margin-top:10px"><strong>FP8 is native only on the B200.</strong> Both setups serve the FP8 checkpoints. Blackwell has FP8 tensor cores. Ampere does not, so this A100 cannot execute that checkpoint as native FP8. The extra kernel work lengthens every call.</p>
+    <p style="margin-top:10px"><strong>This board is below the A100 datasheet power.</strong> The SXM4-80GB datasheet TDP is 400 W. NVML on this host reports 275 W as both the default and the maximum, so the clocks cannot reach a full-power A100. A lower cap stretches wall time. Idle watts are removed afterward, but the extra time spent above idle is still counted.</p>
+    <p style="margin-top:10px"><strong>Idle subtraction is already on both sides.</strong> Appendix A.1 defines net energy as the NVML integral minus idle power times the call duration. This repo does the same in the call logger before it stores joules. A higher total is not an idle-baseline artifact. A stall that holds the GPU well above idle, such as the ~210 W, ~600 s calls noted in the energy-validity note, is counted in full on either machine.</p>
+    <p style="margin-top:10px"><strong>Method order can still match.</strong> The hardware factor is shared by every method on this node. Librarian versus its host MAS is a within-GPU comparison. Absolute kilojoules against Table 1, Table 4, or Table 5 are not, unless the token mix is rescaled by the Table 2 coefficients or the run is compared with the paper’s own A100 traces.</p>
+  </section>
+
+  <section>
+    <h2>Shared runtime</h2>
+    <p>Every runner subclasses the same harness. <code>setup</code> attaches one Docker container. <code>run_with_executor</code> builds the parent, registers each child as a function tool, and runs the parent until its stop tool (<code>finish</code> or <code>submit</code>). All agents talk to the same model endpoint. Energy and token logs are recorded per LLM call, outside the agent graph.</p>
+    <p class="caption">Wiring: mas/hyperagent.py, mas/boad.py, mas/librarian.py, mas/_delegation.py, mas/_librarian_role.py, history/shared_subagent.py.</p>
+  </section>
+</main>
+<script>
+const LIFETIME = {
+  parent: "Parent",
+  ephemeral: "Fresh each call",
+  persistent: "One session",
+};
+
+const TOPOLOGIES = [
+  {
+    id: "hyperagent",
+    label: "HyperAgent",
+    group: "host",
+    agents: 4,
+    summary: "A planner with no repository tools of its own. It issues one intern task at a time. Every child starts a fresh conversation.",
+    steps: [
+      "The planner receives the issue and the repository path. Its only tools are the three delegates and finish.",
+      "delegate_to_navigator, delegate_to_editor, and delegate_to_executor each open a new session (CreateMode.NEW). History from the previous call is discarded.",
+      "The navigator returns findings. The editor returns findings plus git diff HEAD. The executor returns command output.",
+      "finish commits the worktree. Children never call each other.",
+    ],
+    roles: [
+      { id: "planner", name: "Planner", lifetime: "parent", tools: "delegates + finish", returns: "patch via finish" },
+      { id: "navigator", name: "Navigator", lifetime: "ephemeral", tools: "view-only bash + editor", returns: "submit_result" },
+      { id: "editor", name: "Editor", lifetime: "ephemeral", tools: "view bash + str_replace", returns: "submit_result + git diff" },
+      { id: "executor", name: "Executor", lifetime: "ephemeral", tools: "bash only", returns: "submit_result" },
+    ],
+    edges: [
+      ["planner", "navigator"],
+      ["planner", "editor"],
+      ["planner", "executor"],
+    ],
+  },
+  {
+    id: "boad",
+    label: "BOAD",
+    group: "host",
+    agents: 3,
+    summary: "The paper's k=2 setup. A fixed six-step plan is injected into the orchestrator. Both children are ephemeral, and the orchestrator can also edit the repo itself.",
+    steps: [
+      "No model call writes the plan. The orchestrator is seeded with the fixed plan and the issue.",
+      "issue_analyzer and code_navigator are function tools. Each call builds a fresh sub-agent.",
+      "Both children get bash and str_replace_editor, and they stop on submit_subagent.",
+      "The orchestrator has those same tools plus submit, so it can edit and finish without delegating.",
+    ],
+    roles: [
+      { id: "orchestrator", name: "Orchestrator", lifetime: "parent", tools: "bash, editor, submit, delegates", returns: "submit" },
+      { id: "issue_analyzer", name: "Issue analyzer", lifetime: "ephemeral", tools: "bash + editor", returns: "submit_subagent" },
+      { id: "code_navigator", name: "Code navigator", lifetime: "ephemeral", tools: "bash + editor", returns: "submit_subagent" },
+    ],
+    edges: [
+      ["orchestrator", "issue_analyzer"],
+      ["orchestrator", "code_navigator"],
+    ],
+  },
+  {
+    id: "librarian",
+    label: "Librarian",
+    group: "host",
+    agents: 2,
+    summary: "A two-agent system. The main agent edits and submits. Code lookup goes to one Librarian whose conversation lasts the whole episode.",
+    steps: [
+      "The main agent has str_replace_editor, submit, a lookup-routed bash tool, and repo_librarian.",
+      "Search-only shell commands are redirected to the Librarian instead of running as ordinary bash.",
+      "The Librarian is a SharedSubAgent. Later calls resume the same history (UPSERT) instead of starting over.",
+      "submit_result returns file pointers. The harness prints those lines for the parent. That text stays out of the Librarian's own context.",
+    ],
+    roles: [
+      { id: "agent", name: "Main agent", lifetime: "parent", tools: "editor, submit, routed bash", returns: "submit" },
+      { id: "librarian", name: "Repo Librarian", lifetime: "persistent", tools: "view-only bash + editor", returns: "submit_result + pointers" },
+    ],
+    edges: [["agent", "librarian"]],
+  },
+  {
+    id: "hyperagent_librarian",
+    label: "HyperAgent + Librarian",
+    group: "overlay",
+    agents: 4,
+    summary: "Same four-agent star as HyperAgent. Only the Navigator is replaced by the persistent Librarian. Editor and Executor stay ephemeral.",
+    steps: [
+      "The planner's tools become delegate_to_librarian, delegate_to_editor, delegate_to_executor, and finish.",
+      "The Librarian is created once and resumed on every later wake.",
+      "Editor and Executor still use make_ephemeral_delegate, so each of their calls is a new session.",
+      "The view side-channel is unchanged: pointers are expanded for the planner, not written back into the Librarian.",
+    ],
+    roles: [
+      { id: "planner", name: "Planner", lifetime: "parent", tools: "delegates + finish", returns: "patch via finish" },
+      { id: "librarian", name: "Librarian", lifetime: "persistent", tools: "view-only bash + editor", returns: "submit_result + pointers" },
+      { id: "editor", name: "Editor", lifetime: "ephemeral", tools: "view bash + str_replace", returns: "submit_result + git diff" },
+      { id: "executor", name: "Executor", lifetime: "ephemeral", tools: "bash only", returns: "submit_result" },
+    ],
+    edges: [
+      ["planner", "librarian"],
+      ["planner", "editor"],
+      ["planner", "executor"],
+    ],
+  },
+  {
+    id: "boad_librarian",
+    label: "BOAD + Librarian",
+    group: "overlay",
+    agents: 3,
+    summary: "Same three-agent star as BOAD. code_navigator is replaced by the persistent Librarian. The issue analyzer stays ephemeral.",
+    steps: [
+      "The orchestrator still follows a fixed plan and still has its own bash and editor.",
+      "issue_analyzer is a fresh session on every call.",
+      "librarian is one SharedSubAgent for the episode, view-only, stopped by submit_result.",
+      "The orchestrator sees expanded file views. Those views are not appended to the Librarian's history.",
+    ],
+    roles: [
+      { id: "orchestrator", name: "Orchestrator", lifetime: "parent", tools: "bash, editor, submit, delegates", returns: "submit" },
+      { id: "issue_analyzer", name: "Issue analyzer", lifetime: "ephemeral", tools: "bash + editor", returns: "submit_subagent" },
+      { id: "librarian", name: "Librarian", lifetime: "persistent", tools: "view-only bash + editor", returns: "submit_result + pointers" },
+    ],
+    edges: [
+      ["orchestrator", "issue_analyzer"],
+      ["orchestrator", "librarian"],
+    ],
+  },
+  {
+    id: "exec_librarian",
+    label: "Executor persistence",
+    group: "overlay",
+    agents: 4,
+    summary: "The persistence mechanism moved onto HyperAgent's Executor. Navigator and Editor stay ephemeral. This checks whether memory helps a role that is not code lookup.",
+    steps: [
+      "The planner's five-step workflow stays the host workflow. Only the executor policy text changes.",
+      "Navigator and Editor are still fresh sessions.",
+      "The Executor is one SharedSubAgent with keep-all history. Command-only wakes would be dropped by the Librarian's viewed-text pruning, so that pruning is off here.",
+      "There is no file-pointer channel and no freshness report. The contract is still bash plus submit_result.",
+    ],
+    roles: [
+      { id: "planner", name: "Planner", lifetime: "parent", tools: "delegates + finish", returns: "patch via finish" },
+      { id: "navigator", name: "Navigator", lifetime: "ephemeral", tools: "view-only bash + editor", returns: "submit_result" },
+      { id: "editor", name: "Editor", lifetime: "ephemeral", tools: "view bash + str_replace", returns: "submit_result + git diff" },
+      { id: "executor", name: "Executor", lifetime: "persistent", tools: "bash only", returns: "submit_result" },
+    ],
+    edges: [
+      ["planner", "navigator"],
+      ["planner", "editor"],
+      ["planner", "executor"],
+    ],
+  },
+];
+
+const css = getComputedStyle(document.documentElement);
+function token(name) { return css.getPropertyValue(name).trim(); }
+
+function drawGraph(topology) {
+  const svg = document.getElementById("graph");
+  const nodeW = 196;
+  const nodeH = 72;
+  const gap = 28;
+  const rankGap = 56;
+  const pad = 8;
+  const parent = topology.roles.find((role) => role.lifetime === "parent");
+  const children = topology.roles.filter((role) => role.lifetime !== "parent");
+  const childCount = Math.max(children.length, 1);
+  const width = pad * 2 + childCount * nodeW + (childCount - 1) * gap;
+  const height = pad * 2 + nodeH * 2 + rankGap;
+  svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+  svg.setAttribute("aria-label", topology.label + " delegation graph");
+
+  const parentX = (width - nodeW) / 2;
+  const parentY = pad;
+  const childY = pad + nodeH + rankGap;
+  const positions = {};
+  positions[parent.id] = { x: parentX, y: parentY, role: parent };
+  children.forEach((role, index) => {
+    positions[role.id] = {
+      x: pad + index * (nodeW + gap),
+      y: childY,
+      role,
+    };
+  });
+
+  const accent = token("--accent");
+  const onAccent = token("--on-accent");
+  const text = token("--text");
+  const secondary = token("--secondary");
+  const stroke = token("--stroke-strong");
+  const surface = token("--surface");
+  const elevated = token("--elevated");
+  const fill = token("--fill");
+
+  const ns = "http://www.w3.org/2000/svg";
+  svg.replaceChildren();
+  const defs = document.createElementNS(ns, "defs");
+  defs.innerHTML = '<marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M 0 0 L 8 4 L 0 8 z" fill="' + stroke + '"></path></marker>';
+  svg.appendChild(defs);
+
+  topology.edges.forEach(([from, to]) => {
+    const a = positions[from];
+    const b = positions[to];
+    const x1 = a.x + nodeW / 2;
+    const y1 = a.y + nodeH;
+    const x2 = b.x + nodeW / 2;
+    const y2 = b.y;
+    const mid = (y1 + y2) / 2;
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M " + x1 + " " + y1 + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + y2);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", stroke);
+    path.setAttribute("stroke-width", "1.5");
+    path.setAttribute("marker-end", "url(#arrow)");
+    svg.appendChild(path);
+  });
+
+  Object.values(positions).forEach((node) => {
+    const role = node.role;
+    const isParent = role.lifetime === "parent";
+    const persistent = role.lifetime === "persistent";
+    const rect = document.createElementNS(ns, "rect");
+    rect.setAttribute("x", node.x);
+    rect.setAttribute("y", node.y);
+    rect.setAttribute("width", nodeW);
+    rect.setAttribute("height", nodeH);
+    rect.setAttribute("rx", "8");
+    rect.setAttribute("fill", isParent ? accent : persistent ? fill : surface);
+    rect.setAttribute("stroke", persistent ? accent : stroke);
+    rect.setAttribute("stroke-width", persistent ? "1.5" : "1");
+    svg.appendChild(rect);
+    const lines = [
+      [role.name, isParent ? onAccent : text, 13, 600, 24],
+      [LIFETIME[role.lifetime], isParent ? onAccent : secondary, 11, 400, 42],
+      [role.tools, isParent ? onAccent : secondary, 11, 400, 58],
+    ];
+    lines.forEach(([value, color, size, weight, dy]) => {
+      const label = document.createElementNS(ns, "text");
+      label.setAttribute("x", node.x + nodeW / 2);
+      label.setAttribute("y", node.y + dy);
+      label.setAttribute("text-anchor", "middle");
+      label.setAttribute("fill", color);
+      label.setAttribute("font-size", size);
+      label.setAttribute("font-weight", weight);
+      label.setAttribute("font-family", "Segoe UI, system-ui, sans-serif");
+      label.textContent = value;
+      svg.appendChild(label);
+    });
+  });
+}
+
+function render(id) {
+  const topology = TOPOLOGIES.find((item) => item.id === id) || TOPOLOGIES[0];
+  document.querySelectorAll("button.pill").forEach((button) => {
+    button.setAttribute("aria-pressed", button.dataset.id === topology.id ? "true" : "false");
+  });
+  document.getElementById("graph-title").textContent = topology.label;
+  document.getElementById("graph-count").textContent = topology.agents + " agents";
+  document.getElementById("graph-summary").textContent = topology.summary;
+  document.getElementById("roles-title").textContent = "Roles in " + topology.label;
+  const body = document.getElementById("roles-body");
+  body.replaceChildren();
+  topology.roles.forEach((role, index) => {
+    const row = document.createElement("tr");
+    if (index % 2 === 1) row.className = "striped";
+    [role.name, LIFETIME[role.lifetime], role.tools, role.returns].forEach((cell) => {
+      const td = document.createElement("td");
+      td.textContent = cell;
+      row.appendChild(td);
+    });
+    body.appendChild(row);
+  });
+  const steps = document.getElementById("steps");
+  steps.replaceChildren();
+  topology.steps.forEach((step) => {
+    const li = document.createElement("li");
+    li.textContent = step;
+    steps.appendChild(li);
+  });
+  drawGraph(topology);
+}
+
+function addPills(containerId, group) {
+  const container = document.getElementById(containerId);
+  TOPOLOGIES.filter((item) => item.group === group).forEach((item) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "pill";
+    button.dataset.id = item.id;
+    button.textContent = item.label;
+    button.addEventListener("click", () => render(item.id));
+    container.appendChild(button);
+  });
+}
+
+addPills("host-pills", "host");
+addPills("overlay-pills", "overlay");
+render("hyperagent");
+</script>
+</body>
+</html>

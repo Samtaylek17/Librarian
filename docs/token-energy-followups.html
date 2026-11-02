@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Further token and energy cuts</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f6f4;
+    --surface: #ffffff;
+    --elevated: #f3f3f1;
+    --text: #1c1c1a;
+    --secondary: #5c5c57;
+    --tertiary: #8a8a84;
+    --stroke: #d9d9d4;
+    --stroke-strong: #c4c4be;
+    --accent: #1d4ed8;
+    --on-accent: #ffffff;
+    --info: #1d4ed8;
+    --success: #157a45;
+    --warning: #b45309;
+    --fill: #eef2ff;
+    --font: "Segoe UI", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1a;
+      --surface: #242422;
+      --elevated: #2c2c29;
+      --text: #f2f2ee;
+      --secondary: #b7b7b0;
+      --tertiary: #8d8d86;
+      --stroke: #3a3a36;
+      --stroke-strong: #4a4a45;
+      --accent: #7aa2ff;
+      --on-accent: #12141a;
+      --info: #7aa2ff;
+      --success: #6dce97;
+      --warning: #e0a15a;
+      --fill: #2a3144;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  main {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 40px 24px 72px;
+  }
+  h1 { font-size: 24px; line-height: 1.25; font-weight: 600; margin: 0; }
+  h2 { font-size: 18px; line-height: 1.3; font-weight: 600; margin: 0; }
+  h3 { font-size: 16px; line-height: 1.35; font-weight: 600; margin: 0; }
+  p { margin: 0; }
+  .lede { color: var(--secondary); margin-top: 8px; }
+  .caption { color: var(--tertiary); font-size: 12px; margin-top: 8px; }
+  section { margin-top: 32px; }
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 28px;
+    margin-top: 28px;
+    align-items: flex-end;
+  }
+  .stat-value { font-size: 28px; font-weight: 600; line-height: 1; }
+  .stat-value.info { color: var(--info); }
+  .stat-value.success { color: var(--success); }
+  .stat-value.warning { color: var(--warning); }
+  .stat-label { color: var(--secondary); font-size: 12px; margin-top: 6px; max-width: 180px; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 12px;
+    font-size: 13px;
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--stroke);
+    vertical-align: top;
+  }
+  th {
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--secondary);
+    background: var(--elevated);
+  }
+  tr:last-child td { border-bottom: 0; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr.striped:nth-child(even) td { background: var(--elevated); }
+  tr[hidden] { display: none; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
+  .dot.info { background: var(--info); }
+  .dot.success { background: var(--success); }
+  .dot.neutral { background: var(--tertiary); }
+  .dot.warning { background: var(--warning); }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  button.pill {
+    appearance: none;
+    border: 1px solid var(--stroke-strong);
+    background: transparent;
+    color: var(--text);
+    border-radius: 999px;
+    padding: 4px 12px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button.pill[aria-pressed="true"] {
+    background: var(--text);
+    color: var(--bg);
+    border-color: var(--text);
+  }
+  .card {
+    margin-top: 16px;
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: 8px;
+  }
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--stroke);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .badge {
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--text);
+    color: var(--bg);
+  }
+  .card-body { padding: 16px; }
+  .summary { margin-bottom: 12px; }
+  svg.graph { display: block; width: 100%; height: auto; }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 12px;
+    color: var(--secondary);
+    font-size: 12px;
+  }
+  .split {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 28px;
+    margin-top: 24px;
+  }
+  @media (max-width: 800px) {
+    .split { grid-template-columns: 1fr; }
+  }
+  ol.steps, ul.files {
+    margin: 12px 0 0;
+    padding-left: 1.2em;
+  }
+  ol.steps li, ul.files li { margin-top: 10px; }
+  ol.steps li:first-child, ul.files li:first-child { margin-top: 0; }
+  ul.files { color: var(--secondary); font-size: 13px; }
+  hr {
+    border: 0;
+    border-top: 1px solid var(--stroke);
+    margin: 32px 0 0;
+  }
+  .callout {
+    background: var(--fill);
+    border: 1px solid var(--stroke);
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin-top: 16px;
+  }
+  .callout.warn { background: color-mix(in srgb, var(--warning) 12%, var(--surface)); }
+  .callout.ok { background: color-mix(in srgb, var(--success) 12%, var(--surface)); }
+  .callout h3 { margin-bottom: 6px; }
+  code {
+    font-family: ui-monospace, "Cascadia Code", monospace;
+    font-size: 0.92em;
+  }
+  a { color: var(--accent); }
+  .bars { margin-top: 12px; display: grid; gap: 8px; }
+  .bar-row { display: grid; grid-template-columns: 148px 1fr 72px; gap: 10px; align-items: center; font-size: 13px; }
+  .bar-track { height: 14px; background: var(--elevated); border-radius: 4px; }
+  .bar-fill { height: 100%; border-radius: 4px; background: var(--tertiary); }
+  .bar-fill.lib { background: var(--accent); }
+  .bar-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--secondary); }
+  .share {
+    display: flex;
+    height: 22px;
+    margin-top: 12px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--elevated);
+  }
+  .share i { display: block; height: 100%; }
+  .share i.exec { width: 54.6%; background: var(--warning); }
+  .share i.plan { width: 23.4%; background: var(--accent); }
+  .share i.lib { width: 15.6%; background: var(--success); }
+  .share i.edit { width: 6.4%; background: var(--tertiary); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Further token and energy cuts</h1>
+  <p class="lede">Librarian already stops the navigator from re-exploring the repo and cuts per-episode GPU energy by 11–30% at matched pass rate. The joules still left are tokens the model decodes after that: thinking traces, executor logs, and file excerpts read a second time through bash.</p>
+  <p class="caption">Source: <a href="https://arxiv.org/abs/2605.27787">arXiv 2605.27787</a> Table 2, Table 12, and the Limitations section. Repo notes in <a href="redundancy_analysis.md">docs/redundancy_analysis.md</a> and <a href="energy_measurement_validity.md">docs/energy_measurement_validity.md</a>. The host graph is in <a href="mas-architecture.html">docs/mas-architecture.html</a>.</p>
+
+  <div class="stats">
+    <div><div class="stat-value warning">30–1,000×</div><div class="stat-label">Output vs input energy per token</div></div>
+    <div><div class="stat-value success">11–30%</div><div class="stat-label">Episode GPU energy already removed</div></div>
+    <div><div class="stat-value warning">24.1K</div><div class="stat-label">Executor output tokens, HA+Lib, A3B</div></div>
+    <div><div class="stat-value info">6.0K</div><div class="stat-label">Librarian output tokens, same setting</div></div>
+  </div>
+
+  <section>
+    <h2>Where the remaining energy sits</h2>
+    <p>Decode is serial and memory-bound, so an output token costs far more than a prefill token. Table 2 fits idle-subtracted joules on three counts. Cached input is about 1 mJ per token. Output is hundreds to thousands. Aggregate token count points at the wrong lever: HyperAgent can use fewer total tokens than a single agent and still draw more GPU energy, because it emits more output.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Setting</th>
+          <th class="num">Uncached input</th>
+          <th class="num">Cached input</th>
+          <th class="num">Output</th>
+          <th class="num">R²</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="striped"><td><span class="dot warning"></span>A3B / A100</td><td class="num">30.50</td><td class="num">1.36</td><td class="num">967</td><td class="num">0.979</td></tr>
+        <tr class="striped"><td><span class="dot warning"></span>A3B / B200</td><td class="num">6.43</td><td class="num">0.54</td><td class="num">660</td><td class="num">0.987</td></tr>
+        <tr class="striped"><td><span class="dot warning"></span>27B / B200</td><td class="num">33.97</td><td class="num">2.04</td><td class="num">3,512</td><td class="num">0.992</td></tr>
+      </tbody>
+    </table>
+    <p class="caption">Marginal energy in mJ per token. Source: paper Table 2, ordinary least squares on per-turn records. Variance inflation factors are all at or below 1.05 (Table 10).</p>
+  </section>
+
+  <section>
+    <h2>Per-role cost after Librarian</h2>
+    <p>Librarian compresses the lookup role and leaves the executor as the largest decoded-token source on HyperAgent. The lookup bar is the navigator in the baseline and the librarian in the variant. Editor and planner barely move. On the 27B dense model the same shape shows up at a higher joule scale, and the executor does fall once lookup is delegated.</p>
+    <div class="pills" id="model-pills"></div>
+    <div class="pills" id="metric-pills"></div>
+    <div class="bars" id="role-bars" role="img" aria-label="Per-role cost, HyperAgent versus HyperAgent plus Librarian"></div>
+    <div class="legend">
+      <span>Gray bar: HyperAgent</span>
+      <span>Blue bar: HyperAgent + Librarian</span>
+    </div>
+    <p class="caption" id="role-caption"></p>
+
+    <h3>Share of role energy, HyperAgent + Librarian, A3B</h3>
+    <div class="share" role="img" aria-label="Executor 55 percent, planner 23 percent, librarian 16 percent, editor 6 percent">
+      <i class="exec" title="Executor 12.46 kJ"></i>
+      <i class="plan" title="Planner 5.35 kJ"></i>
+      <i class="lib" title="Librarian 3.57 kJ"></i>
+      <i class="edit" title="Editor 1.46 kJ"></i>
+    </div>
+    <div class="legend">
+      <span>Orange: executor 12.46 kJ (55%)</span>
+      <span>Blue: planner 5.35 kJ (23%)</span>
+      <span>Green: librarian 3.57 kJ (16%)</span>
+      <span>Gray: editor 1.46 kJ (6%)</span>
+    </div>
+    <p class="caption">Per-episode means. Total 22.8 kJ. Source: paper Table 12, Qwen3.6-35B-A3B, idle-subtracted GPU energy.</p>
+  </section>
+
+  <section>
+    <h2>Architecture of one episode</h2>
+    <p>One SWE-bench task runs in one Docker repo. The parent calls children through function tools. Children do not call each other. Every call is one request on one vLLM worker. Energy is the NVML counter delta from the start of that call to the end. Prefix caching is on inside the episode and reset between episodes.</p>
+    <p class="lede">The filled node is the parent. The accent border is the persistent Librarian, already shipped. The warning outline is the box the selected follow-up changes.</p>
+    <div class="pills" id="step-pills"></div>
+    <div class="card">
+      <div class="card-header">
+        <span>HyperAgent + Librarian</span>
+        <span class="badge" id="arch-badge">Step 1 of 4</span>
+      </div>
+      <div class="card-body">
+        <p class="summary" id="arch-summary"></p>
+        <svg class="graph" id="graph" role="img" aria-label="HyperAgent plus Librarian, with the selected follow-up highlighted"></svg>
+        <div class="legend">
+          <span>Filled node: parent</span>
+          <span>Accent border: one session for the episode</span>
+          <span>Outlined node: fresh session each call</span>
+          <span>Warning outline: this follow-up changes it</span>
+        </div>
+      </div>
+    </div>
+
+    <h3>What is already in the loop</h3>
+    <table>
+      <thead>
+        <tr><th>Mechanism</th><th>Where it lives</th><th>What it stops</th></tr>
+      </thead>
+      <tbody>
+        <tr class="striped"><td>Persistent session</td><td><code>SharedSubAgent</code>, one librarian for the episode</td><td>A fresh navigator re-searching from scratch on every wake</td></tr>
+        <tr class="striped"><td>Pointer-only submit</td><td><code>view_commands</code> on <code>submit_result</code></td><td>The librarian decoding the file excerpt into its own answer</td></tr>
+        <tr class="striped"><td>Lookup-only scope</td><td>System prompt and the view-only tool policy</td><td>The lookup role also diagnosing and editing</td></tr>
+        <tr class="striped"><td>Freshness report</td><td><code>git diff -U0</code> line ranges, not the diff text</td><td>Trusting a cached excerpt after the editor writes</td></tr>
+        <tr class="striped"><td>History prune</td><td>Drop a wake under 500 new characters</td><td>Trivial re-reads sticking in the persistent prompt</td></tr>
+        <tr class="striped"><td>Last-N mask</td><td>Fixed elision marker in <code>last_n_observation.py</code></td><td>Old tool output, without busting the prefix cache</td></tr>
+        <tr class="striped"><td>Caveman</td><td>Style overlay on the visible answer</td><td>Prose filler. The thinking trace is left intact</td></tr>
+      </tbody>
+    </table>
+    <p class="caption">The harness runs each view command with <code>cat -n</code> and prepends the excerpt to the parent. That text does not re-enter the librarian’s history.</p>
+
+    <h3>What each follow-up inserts</h3>
+    <table>
+      <thead>
+        <tr><th>Stage</th><th>Today</th><th>Change</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="dot info"></span>LLM call</td>
+          <td>Thinking is on. Prompts invite a long trace. Caveman compresses the visible answer only.</td>
+          <td>Experiment 1. Thinking off, or a 32-token budget, on librarian and executor turns.</td>
+        </tr>
+        <tr>
+          <td><span class="dot success"></span>Librarian submit</td>
+          <td>Pointers. The harness renders the excerpt for the caller. Librarian history stores the pointer.</td>
+          <td>Unchanged. This is the pattern the executor arm copies.</td>
+        </tr>
+        <tr>
+          <td><span class="dot warning"></span>Executor bash</td>
+          <td>Raw pytest and <code>cat</code> output, truncated at 30,000 characters, re-fed on the next wake.</td>
+          <td>Experiment 2. Exit code, failing node ids, assertion, short tail. Full log stays on disk. A repeat failure is a one-line delta.</td>
+        </tr>
+        <tr>
+          <td><span class="dot warning"></span>Second read</td>
+          <td>The executor, and BOAD’s orchestrator, <code>cat</code> ranges the librarian already returned.</td>
+          <td>Experiment 3. An episode-scoped viewed-line record. Unchanged ranges come back as a pointer. A write clears the entry.</td>
+        </tr>
+        <tr>
+          <td><span class="dot neutral"></span>GPU</td>
+          <td>Prefix cache on, one request per worker, FP8, NVML counter.</td>
+          <td>Experiment 4. SM clock lock, then Eagle-style speculative decoding, with draft energy on the same counter.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>How to run it</h2>
+    <p>Stay on the 100-task SWE-bench Verified slice used for the ablations. Use the frozen serving image and the single-tenant rule. Promote an arm to the 500-task matrix only after pass rate holds on this slice. The same pills that highlight the graph select the procedure.</p>
+    <div class="card">
+      <div class="card-header">
+        <span id="step-title">Cap thinking on tool-using turns</span>
+        <span class="badge" id="step-badge">Step 1 of 4</span>
+      </div>
+      <div class="card-body">
+        <p id="step-lever"></p>
+        <div class="callout" id="step-gate"></div>
+        <h3>Files</h3>
+        <ul class="files" id="step-files"></ul>
+        <h3 style="margin-top:16px">Procedure</h3>
+        <ol class="steps" id="step-procedure"></ol>
+        <div class="callout ok">
+          <h3>Read this as success</h3>
+          <p id="step-readout"></p>
+        </div>
+      </div>
+    </div>
+    <div class="callout warn">
+      <h3>Measurement contract for every arm</h3>
+      <p>One OS thread per vLLM URL, episodes serial on that URL, prefix cache reset between episodes. Report median joules and an outlier-stripped mean. A single stalled call near 600 seconds has already dominated an episode. Compare methods with the paired tests in <code>analysis/significance</code>. A serving change (clock lock, drafter, batch size) is a new fingerprint and stays in its own manifest.</p>
+      <p style="margin-top:10px"><code>python scripts/run_matrix.py --spec configs/experiments/&lt;cloned-spec&gt;.yaml --urls http://localhost:8000/v1 --reset-prefix-cache</code></p>
+    </div>
+  </section>
+
+  <hr>
+  <section>
+    <h2>Papers, ranked by this energy model</h2>
+    <p>A method earns a run when it removes decoded tokens or decode joules without a second model call. A method that spends output tokens to shrink the prompt attacks the cheap coefficient in Table 2. Those stay deferred unless a later measurement shows the compressor is small enough to pay for itself in joules.</p>
+    <div class="pills" id="paper-pills"></div>
+    <table>
+      <thead>
+        <tr><th>Paper</th><th>What it cuts</th><th>Reported result</th><th>Place in this plan</th></tr>
+      </thead>
+      <tbody id="paper-body"></tbody>
+    </table>
+    <div class="callout">
+      <h3>Summarizers stay off the critical path</h3>
+      <p>ACON (26–54% lower peak tokens) and AgentDiet (about 40–60% fewer input tokens) rewrite history with another LLM. LLMLingua and AutoCompressor, already cited in §2.3, compress the prompt. <a href="https://github.com/TsinghuaISE/CoACT">CoACT</a> is the harness to use if a compressor is tested later: it already compares AgentDiet, SWE-Pruner, LLMLingua-2, and LongCodeZip on SWE-bench Verified under vLLM. Count the compressor’s decoded tokens in the same NVML window before treating an input-token drop as an energy drop.</p>
+    </div>
+  </section>
+</main>
+<script>
+const ROLES = ["Planner", "Lookup role", "Editor", "Executor"];
+const SERIES = {
+  a3b: {
+    label: "Qwen3.6-35B-A3B",
+    energy: { scale: 16, suffix: " kJ", baseline: [5.03, 7.54, 1.48, 11.69], librarian: [5.35, 3.57, 1.46, 12.46] },
+    output: { scale: 28, suffix: " K", baseline: [9.2, 13.92, 2.84, 22.7], librarian: [9.46, 6.02, 2.81, 24.12] },
+  },
+  dense27: {
+    label: "Qwen3.6-27B",
+    energy: { scale: 60, suffix: " kJ", baseline: [26.63, 36.63, 8.82, 49.82], librarian: [26.4, 16.92, 6.72, 41.46] },
+    output: { scale: 18, suffix: " K", baseline: [7.72, 10.5, 2.55, 14.66], librarian: [7.49, 4.7, 1.95, 12.2] },
+  },
+};
+
+const STEPS = [
+  {
+    id: "thinking",
+    short: "1 · Thinking",
+    title: "Cap thinking on tool-using turns",
+    hot: ["planner", "librarian", "executor"],
+    summary: "Reasoning tokens are decoded tokens. The prompts still say long thinking is fine, and Caveman leaves the trace intact. Cap it on the librarian and the executor first. Leave the planner’s trace in place unless pass rate holds without it.",
+    lever: "Those tokens sit in the same NVML window as the tool call. This arm changes no role and no tool.",
+    gate: "Run first, on the 100-task slice, with Librarian held fixed.",
+    files: [
+      "src/eval_pipeline/agents/llm/profiles.py — enable_thinking and thinking_budget",
+      "src/eval_pipeline/agents/llm/vllm.py — reasoning is split out of content; confirm usage.output_tokens still counts it",
+      "src/eval_pipeline/agents/mas/prompts/_hyperagent.py, _boad.py, _librarian.py, _variants.py",
+      "src/eval_pipeline/agents/vanilla.py — the same “long reasoning is fine” line",
+      "src/eval_pipeline/agents/mas/_caveman.py — the style overlay does not touch the thinking trace",
+    ],
+    procedure: [
+      "Clone the 100-task ablation spec. Leave librarian_ablation_100.yaml as published. Three arms, same tasks, same seed, Librarian unchanged: current prompts with thinking on; thinking off (enable_thinking false); a 32-token thinking budget on the librarian and the executor, planner left as it is.",
+      "Gate the “long reasoning is fine” sentences only in the capped arms. Leave them in the current-prompt arm so the comparison is the budget, not a rewritten role contract.",
+      "Log two counts per call: usage.output_tokens, and the length of message.reasoning after the reasoning parser. The parser removes the trace from the stitched answer. The GPU still decoded it.",
+      "Serve the frozen vLLM image, one GPU per URL, with --reset-prefix-cache. Episodes on one URL stay serial.",
+      "Read joules as the NVML counter delta, and also report the idle-subtracted energy used in Appendix A. Report the median and an outlier-stripped mean. Paired pass rate goes through the existing Wilcoxon and McNemar scripts.",
+      "If pass rate drops on the librarian or the executor, restore full thinking on the planner only and rerun that arm before changing any tool observation.",
+    ],
+    readout: "Output tokens fall in the reasoning field, and pass rate stays inside the paper’s paired non-inferiority margin. Planner thinking stays available as a fallback arm.",
+  },
+  {
+    id: "executor",
+    short: "2 · Executor logs",
+    title: "Return a test delta, keep the raw log on disk",
+    hot: ["executor"],
+    summary: "After Librarian, the executor is the largest role: about 24.1K output tokens and 12.5 kJ per episode on Qwen3.6-35B-A3B, against the librarian’s 6.0K and 3.6 kJ. Most of the remaining cross-agent overlap is executor-to-executor, through bash.",
+    lever: "Persistence alone moved the 27B executor from 42.9K to 34.3K output tokens and from 147 kJ to 127 kJ, on 100 tasks, with the paired pass count off by 2. The log shape is the rest of that gap.",
+    gate: "Second. Pair it with the existing persistent-executor run so the two mechanisms stay separable.",
+    files: [
+      "src/eval_pipeline/agents/tools/oh/bash.py — the observation is truncated, then entered verbatim",
+      "src/eval_pipeline/agents/mas/hyperagent_exec_librarian.py — the persistent executor session",
+      "src/eval_pipeline/agents/mas/_exec_librarian_role.py — the submit path back to the planner",
+      "configs/experiments/exec_librarian_persist_100.yaml — the paired matrix",
+      "A new parser beside the bash tool, for pytest, Python tracebacks, and compiler logs",
+    ],
+    procedure: [
+      "Run the command unchanged inside the container. Write the full stdout and stderr to the episode log, or to a file in the container. The model receives a structured substitute.",
+      "The substitute carries the exit code, failing node ids, the assertion line, and a short traceback tail. A green run is the exit code and the counts.",
+      "On a later turn whose failing node ids match the previous observation, return a one-line delta instead of the tail again.",
+      "Three arms on the same 100 tasks: today’s fresh executor, the persistent executor already in the paper, and persistent executor plus the delta channel.",
+      "Keep the 30,000-character truncation from Appendix C as the backstop for commands the parser does not recognize. Truncation still re-feeds a large first observation. The delta path does not.",
+      "BOAD has no separate executor. Apply the same parser anywhere bash output enters an orchestrator turn.",
+    ],
+    readout: "Executor output tokens and joules fall relative to persistent-executor alone. Resolve rate stays paired with that arm. The raw log is still recoverable.",
+  },
+  {
+    id: "snapshots",
+    short: "3 · File snapshots",
+    title: "One canonical view of each line range",
+    hot: ["librarian", "executor"],
+    summary: "The librarian already records viewed lines and drops a wake that added under 500 new characters. The executor and the BOAD orchestrator still cat those ranges through a different tool, so the excerpt is decoded again and then prefilled on later turns.",
+    lever: "On 35B HyperAgent the librarian’s own input grew about 21% because the persistent session keeps prior excerpts. A second paste through bash is the expensive part, because the model then quotes it.",
+    gate: "Third. Reuse the freshness report. A graph replaces grep turns. It is not an extra tool.",
+    files: [
+      "src/eval_pipeline/agents/history/view_state.py — ViewedLinesTracker, today scoped to the librarian session",
+      "src/eval_pipeline/agents/tools/policies/librarian_bash.py — the view-only shell",
+      "The executor bash policy, which allows cat, head, tail, sed -n, and awk",
+      "Appendix B.2 freshness report — git diff hashes already decide which ranges are stale",
+    ],
+    procedure: [
+      "Lift the viewed-line record to the episode, so the executor and the BOAD orchestrator can see ranges the librarian already returned.",
+      "When cat, sed -n, head, tail, or awk overlaps a range already viewed, and that file’s git-diff hash is unchanged, replace the observation with the path, the line range, and a freshness bit.",
+      "A write clears that file’s entry, the same rule the freshness report already uses. The next read of an edited range returns real text.",
+      "Leave the librarian’s pointer-only submit as it is. This change is the matching rule for every other role that reads files.",
+      "LocAgent-style graph lookup can replace a run of grep-and-view turns. Adding search_repograph as an extra action raised SWE-bench Lite tokens from 38.7K to 45.1K. A graph belongs in place of search turns.",
+    ],
+    readout: "executor-to-executor and orchestrator-to-orchestrator overlap tokens fall. Librarian input tokens stop growing from repeated excerpts. Pass rate stays paired.",
+  },
+  {
+    id: "serving",
+    short: "4 · Decode joules",
+    title: "Cut joules per output token, hold the agent fixed",
+    hot: ["gpu"],
+    summary: "These knobs do not change tokens. They change the energy of the decode phase, which is where Table 2 says the joules are. They are a different serving fingerprint, so they stay out of the published matrix until the agent arms hold pass rate.",
+    lever: "The worker below the agents is one GPU. Prefix caching and the /energy endpoint are already on. Batch size stays 1 for any number compared with the paper.",
+    gate: "Last. One knob at a time. Draft-model energy has to land on the same GPU counter.",
+    files: [
+      "scripts/serving/vllm_serve_energy.sh — prefix caching and the energy endpoint",
+      "docs/reproducible_serving.md — a clock lock or a drafter is a new fingerprint",
+      "docs/energy_measurement_validity.md — the single-tenant rule stays in force for paper numbers",
+    ],
+    procedure: [
+      "Hold the checkpoint, the prompts, the agent, and batch size at 1. Change only the serving knob, and record it in the experiment fingerprint.",
+      "SM clock lock: sweep a few locked clocks on the A100 or B200 used here. An H200 study found up to 32% less decode energy at under 1% throughput loss. A power cap often does not bind, because decode is memory-bandwidth bound. Measure the cap as its own arm.",
+      "Speculative decoding: run an Eagle-style drafter on the same GPU. A 2026 energy benchmark saw 1.34–2.51× savings when acceptance was high, and higher energy than vanilla decode when the drafter was weak. Drop the arm if acceptance is low.",
+      "Keep paper comparisons at one request per worker. Batching can collapse the output-to-input energy ratio from roughly 115× at batch 1 to about 3.3×. That is a deployment saving and a broken per-episode attribution. Report a batched number only as a deployment aside.",
+      "Splitwise and DynamoLLM are cluster designs. They apply once this stack is multi-GPU. They do not change a single-tenant episode on one A100.",
+    ],
+    readout: "Joules per episode fall while output tokens and pass rate match the uninstrumented server. The manifest records the new fingerprint.",
+  },
+];
+
+const PAPERS = [
+  ["run", "Brief Is Better", "https://arxiv.org/abs/2604.02155", "Reasoning tokens on function calls", "Accuracy peaks at an 8–32 token budget. 256 tokens falls below no chain-of-thought.", "Arm inside experiment 1"],
+  ["run", "Chain of Draft", "https://arxiv.org/abs/2502.18600", "Draft length", "Concise intermediate drafts use as little as 7.6% of chain-of-thought tokens at matched accuracy.", "Prompt variant inside experiment 1"],
+  ["run", "TAB", "https://arxiv.org/abs/2604.05164", "Per-turn reasoning budget", "Learned turn budgets save up to 35–40% tokens on multi-turn agents.", "Only if a fixed budget hurts the planner"],
+  ["run", "Sieve", "https://github.com/stzifkas/sieve", "Pytest and traceback observations", "About 90% compression on a pytest fixture set. A 4-instance SWE-bench Lite pilot cut agent-facing text about 76% at the same resolve rate.", "Parser model for experiment 2"],
+  ["run", "pymmary", "https://pypi.org/project/pymmary/", "Pytest observations", "A 1,000-test green run stays near 31 tokens.", "Shape of the green-run substitute"],
+  ["run", "CORVUS", "https://arxiv.org/abs/2607.22711", "Duplicate and stale file snapshots", "Duplicate reads down 22–86%, input tokens down 9–50%, on SWE-PolyBench Verified and SWE-Bench Pro.", "Design source for experiment 3"],
+  ["run", "LocAgent", "https://arxiv.org/abs/2503.09089", "Search turns", "Graph tools localized code at about $0.05 per example versus $0.46 for MoatlessTools, with a fine-tuned 7B model.", "Replace grep turns. Do not add a tool"],
+  ["run", "The Complexity Trap", "https://arxiv.org/abs/2508.21433", "Old observations", "Masking old tool output matched or beat LLM summaries on SWE-agent cost, about 52% below raw context, with no extra decode.", "Extend last-N. Keep the fixed marker"],
+  ["measure", "SM clock locking", "https://arxiv.org/abs/2605.11999", "Decode joules, tokens fixed", "Up to 32% less decode energy at under 1% throughput loss on H200. Power caps often failed to bind.", "Experiment 4. Remeasure on A100 and B200"],
+  ["measure", "Speculative decoding energy", "https://arxiv.org/abs/2602.09113", "Decode joules, tokens fixed", "Eagle-2/3 saved 1.34–2.51× energy when acceptance was high. Weak drafters sometimes used more energy than vanilla decode.", "Experiment 4. Draft on the same GPU"],
+  ["measure", "SWE-Pruner", "https://arxiv.org/abs/2601.16746", "Lines inside a file observation", "23–54% fewer tokens on coding-agent trajectories, with a small line pruner.", "Only if the pruner’s own joules are net-negative"],
+  ["measure", "CAT / SWE-Compressor", "https://aclanthology.org/2026.findings-acl.1032.pdf", "Long-horizon history", "The agent calls context folding as a tool and beats static compression on SWE-bench.", "Count the fold’s output tokens in joules"],
+  ["measure", "Agentic energy law", "https://cs.stanford.edu/~vincewu8/neurips-energy-paper.pdf", "Joules per token via batching", "Batching collapsed the output/input energy ratio from about 115× at batch 1 to about 3.3×. Cites this paper.", "Deployment aside only. Breaks per-episode attribution"],
+  ["defer", "TALE", "https://aclanthology.org/2025.findings-acl.1274/", "Reasoning budget", "About 67% fewer reasoning tokens with under 3% accuracy loss. A too-small budget backfires.", "Needs a budget estimator call or post-training"],
+  ["defer", "SelfBudgeter", "https://aclanthology.org/2026.findings-acl.1063/", "Reasoning budget", "The model learns to pick and follow its own budget.", "Post-training, outside this harness"],
+  ["defer", "ACON", "https://arxiv.org/abs/2510.00615", "Peak input tokens", "26–54% lower peak tokens. The compressor is another LLM call.", "Output tokens of the compressor are the expensive kind"],
+  ["defer", "AgentDiet", "https://dl.acm.org/doi/10.1145/3797084", "Input tokens", "39.9–59.7% fewer input tokens by rewriting each step with an LLM.", "Spends decode to save prefill"],
+  ["defer", "RepoGraph", "https://arxiv.org/abs/2410.14684", "Localization context", "As an extra action on SWE-agent, tokens rose from 38.7K to 45.1K on SWE-bench Lite.", "Do not add as another tool"],
+  ["defer", "LLMLingua", "https://arxiv.org/abs/2310.06839", "Prompt prefill", "Already in the paper’s related work (§2.3). It targets the cheap coefficient in Table 2.", "Already considered. Low energy leverage here"],
+];
+
+const GRAPH_ROLES = [
+  { id: "planner", name: "Planner", sub: "Parent", tools: "delegates + finish" },
+  { id: "librarian", name: "Librarian", sub: "One session", tools: "view + pointers" },
+  { id: "editor", name: "Editor", sub: "Fresh each call", tools: "str_replace" },
+  { id: "executor", name: "Executor", sub: "Fresh each call", tools: "bash only" },
+];
+
+const state = { model: "a3b", metric: "energy", step: 0, bucket: "all" };
+
+function token(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function drawGraph(hot) {
+  const svg = document.getElementById("graph");
+  const nodeW = 200;
+  const nodeH = 72;
+  const gap = 24;
+  const rankGap = 48;
+  const pad = 8;
+  const children = GRAPH_ROLES.slice(1);
+  const width = pad * 2 + children.length * nodeW + (children.length - 1) * gap;
+  const gpuH = 44;
+  const height = pad * 2 + nodeH * 2 + rankGap + 36 + gpuH;
+  svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+
+  const positions = {
+    planner: { x: (width - nodeW) / 2, y: pad },
+  };
+  children.forEach((role, index) => {
+    positions[role.id] = { x: pad + index * (nodeW + gap), y: pad + nodeH + rankGap };
+  });
+  const gpu = { x: pad, y: height - pad - gpuH, w: width - pad * 2, h: gpuH };
+
+  const accent = token("--accent");
+  const onAccent = token("--on-accent");
+  const text = token("--text");
+  const secondary = token("--secondary");
+  const stroke = token("--stroke-strong");
+  const surface = token("--surface");
+  const fill = token("--fill");
+  const warning = token("--warning");
+  const ns = "http://www.w3.org/2000/svg";
+  svg.replaceChildren();
+
+  const defs = document.createElementNS(ns, "defs");
+  defs.innerHTML = '<marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M 0 0 L 8 4 L 0 8 z" fill="' + stroke + '"></path></marker>';
+  svg.appendChild(defs);
+
+  ["librarian", "editor", "executor"].forEach((id) => {
+    const a = positions.planner;
+    const b = positions[id];
+    const x1 = a.x + nodeW / 2;
+    const y1 = a.y + nodeH;
+    const x2 = b.x + nodeW / 2;
+    const y2 = b.y;
+    const mid = (y1 + y2) / 2;
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M " + x1 + " " + y1 + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + y2);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", stroke);
+    path.setAttribute("stroke-width", "1.5");
+    path.setAttribute("marker-end", "url(#arrow)");
+    svg.appendChild(path);
+  });
+
+  function box(x, y, w, h, kind, isHot) {
+    const rect = document.createElementNS(ns, "rect");
+    rect.setAttribute("x", x);
+    rect.setAttribute("y", y);
+    rect.setAttribute("width", w);
+    rect.setAttribute("height", h);
+    rect.setAttribute("rx", "8");
+    const parent = kind === "parent";
+    const persistent = kind === "persistent";
+    rect.setAttribute("fill", parent ? accent : persistent ? fill : surface);
+    rect.setAttribute("stroke", isHot ? warning : persistent ? accent : stroke);
+    rect.setAttribute("stroke-width", isHot ? "2.5" : persistent ? "1.5" : "1");
+    svg.appendChild(rect);
+  }
+
+  function label(x, y, value, color, size, weight) {
+    const node = document.createElementNS(ns, "text");
+    node.setAttribute("x", x);
+    node.setAttribute("y", y);
+    node.setAttribute("text-anchor", "middle");
+    node.setAttribute("fill", color);
+    node.setAttribute("font-size", size);
+    node.setAttribute("font-weight", weight);
+    node.setAttribute("font-family", "Segoe UI, system-ui, sans-serif");
+    node.textContent = value;
+    svg.appendChild(node);
+  }
+
+  GRAPH_ROLES.forEach((role) => {
+    const pos = positions[role.id];
+    const kind = role.id === "planner" ? "parent" : role.id === "librarian" ? "persistent" : "ephemeral";
+    const isHot = hot.indexOf(role.id) !== -1;
+    box(pos.x, pos.y, nodeW, nodeH, kind, isHot);
+    const ink = kind === "parent" ? onAccent : text;
+    const subInk = kind === "parent" ? onAccent : secondary;
+    label(pos.x + nodeW / 2, pos.y + 24, role.name, ink, 13, 600);
+    label(pos.x + nodeW / 2, pos.y + 42, role.sub, subInk, 11, 400);
+    label(pos.x + nodeW / 2, pos.y + 58, role.tools, subInk, 11, 400);
+  });
+
+  const gpuHot = hot.indexOf("gpu") !== -1;
+  box(gpu.x, gpu.y, gpu.w, gpu.h, "ephemeral", gpuHot);
+  label(gpu.x + gpu.w / 2, gpu.y + 18, "vLLM worker · one GPU", text, 12, 600);
+  label(gpu.x + gpu.w / 2, gpu.y + 34, "prefix cache on · NVML /energy · batch size 1", secondary, 11, 400);
+}
+
+function renderBars() {
+  const spec = SERIES[state.model][state.metric];
+  const root = document.getElementById("role-bars");
+  root.replaceChildren();
+  ROLES.forEach((name, index) => {
+    ["baseline", "librarian"].forEach((which) => {
+      const value = spec[which][index];
+      const row = document.createElement("div");
+      row.className = "bar-row";
+      const label = document.createElement("span");
+      label.textContent = which === "baseline" ? name : "";
+      const track = document.createElement("div");
+      track.className = "bar-track";
+      const fill = document.createElement("div");
+      fill.className = "bar-fill" + (which === "librarian" ? " lib" : "");
+      fill.style.width = Math.max(1, (value / spec.scale) * 100) + "%";
+      track.appendChild(fill);
+      const num = document.createElement("span");
+      num.className = "bar-value";
+      num.textContent = value + spec.suffix;
+      row.append(label, track, num);
+      root.appendChild(row);
+    });
+  });
+  const metricName = state.metric === "energy" ? "idle-subtracted GPU energy (kJ)" : "output tokens (thousands)";
+  document.getElementById("role-caption").textContent =
+    "Per-episode means of " + metricName + ". " + SERIES[state.model].label +
+    ". Gray is HyperAgent, blue is HyperAgent + Librarian. Source: paper Table 12. Bar scale tops out at " +
+    spec.scale + spec.suffix.trim() + ".";
+}
+
+function renderStep() {
+  const step = STEPS[state.step];
+  document.querySelectorAll("#step-pills button").forEach((button) => {
+    button.setAttribute("aria-pressed", button.dataset.id === step.id ? "true" : "false");
+  });
+  document.getElementById("arch-badge").textContent = "Step " + (state.step + 1) + " of 4";
+  document.getElementById("arch-summary").textContent = step.summary;
+  document.getElementById("step-badge").textContent = "Step " + (state.step + 1) + " of 4";
+  document.getElementById("step-title").textContent = step.title;
+  document.getElementById("step-lever").textContent = step.lever;
+  const gate = document.getElementById("step-gate");
+  gate.replaceChildren();
+  const gateTitle = document.createElement("h3");
+  gateTitle.textContent = "When to run it";
+  const gateBody = document.createElement("p");
+  gateBody.textContent = step.gate;
+  gate.append(gateTitle, gateBody);
+  const files = document.getElementById("step-files");
+  files.replaceChildren();
+  step.files.forEach((line) => {
+    const li = document.createElement("li");
+    li.textContent = line;
+    files.appendChild(li);
+  });
+  const procedure = document.getElementById("step-procedure");
+  procedure.replaceChildren();
+  step.procedure.forEach((line) => {
+    const li = document.createElement("li");
+    li.textContent = line;
+    procedure.appendChild(li);
+  });
+  document.getElementById("step-readout").textContent = step.readout;
+  drawGraph(step.hot);
+}
+
+function renderPapers() {
+  const body = document.getElementById("paper-body");
+  body.replaceChildren();
+  const dot = { run: "info", measure: "warning", defer: "neutral" };
+  PAPERS.filter((row) => state.bucket === "all" || row[0] === state.bucket).forEach((row, index) => {
+    const tr = document.createElement("tr");
+    if (index % 2 === 1) tr.className = "striped";
+    const name = document.createElement("td");
+    const mark = document.createElement("span");
+    mark.className = "dot " + dot[row[0]];
+    const link = document.createElement("a");
+    link.href = row[2];
+    link.textContent = row[1];
+    name.append(mark, link);
+    const cuts = document.createElement("td");
+    cuts.textContent = row[3];
+    const evidence = document.createElement("td");
+    evidence.textContent = row[4];
+    const place = document.createElement("td");
+    place.textContent = row[5];
+    tr.append(name, cuts, evidence, place);
+    body.appendChild(tr);
+  });
+}
+
+function addPills(containerId, items, key, onClick) {
+  const container = document.getElementById(containerId);
+  items.forEach((item) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "pill";
+    button.dataset.id = item.id;
+    button.textContent = item.label;
+    button.addEventListener("click", () => onClick(item.id));
+    container.appendChild(button);
+  });
+}
+
+function press(containerId, id) {
+  document.querySelectorAll("#" + containerId + " button").forEach((button) => {
+    button.setAttribute("aria-pressed", button.dataset.id === id ? "true" : "false");
+  });
+}
+
+addPills("model-pills", [
+  { id: "a3b", label: "35B-A3B" },
+  { id: "dense27", label: "27B dense" },
+], "model", (id) => {
+  state.model = id;
+  press("model-pills", id);
+  renderBars();
+});
+addPills("metric-pills", [
+  { id: "energy", label: "Energy" },
+  { id: "output", label: "Output tokens" },
+], "metric", (id) => {
+  state.metric = id;
+  press("metric-pills", id);
+  renderBars();
+});
+addPills("step-pills", STEPS.map((step) => ({ id: step.id, label: step.short })), "step", (id) => {
+  state.step = STEPS.findIndex((step) => step.id === id);
+  renderStep();
+});
+addPills("paper-pills", [
+  { id: "all", label: "All" },
+  { id: "run", label: "Run" },
+  { id: "measure", label: "Measure carefully" },
+  { id: "defer", label: "Defer" },
+], "bucket", (id) => {
+  state.bucket = id;
+  press("paper-pills", id);
+  renderPapers();
+});
+
+press("model-pills", "a3b");
+press("metric-pills", "energy");
+press("paper-pills", "all");
+renderBars();
+renderStep();
+renderPapers();
+</script>
+</body>
+</html>
