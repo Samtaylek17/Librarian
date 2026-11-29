@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spending less electricity on the same bug fixes</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f6f4;
+    --surface: #ffffff;
+    --elevated: #f3f3f1;
+    --text: #1c1c1a;
+    --secondary: #5c5c57;
+    --tertiary: #8a8a84;
+    --stroke: #d9d9d4;
+    --accent: #1d4ed8;
+    --info: #1d4ed8;
+    --success: #157a45;
+    --warning: #b45309;
+    --fill: #eef2ff;
+    --font: "Segoe UI", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1a;
+      --surface: #242422;
+      --elevated: #2c2c29;
+      --text: #f2f2ee;
+      --secondary: #b7b7b0;
+      --tertiary: #8d8d86;
+      --stroke: #3a3a36;
+      --accent: #7aa2ff;
+      --info: #7aa2ff;
+      --success: #6dce97;
+      --warning: #e0a15a;
+      --fill: #2a3144;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font-size: 24px; line-height: 1.25; font-weight: 600; margin: 0; }
+  h2 { font-size: 18px; line-height: 1.3; font-weight: 600; margin: 0; }
+  h3 { font-size: 16px; line-height: 1.35; font-weight: 600; margin: 0; }
+  p { margin: 10px 0 0; }
+  a { color: var(--accent); }
+  .lede { color: var(--secondary); margin-top: 10px; }
+  .caption { color: var(--tertiary); font-size: 13px; margin-top: 8px; }
+  section { margin-top: 40px; }
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 28px;
+    margin-top: 28px;
+    align-items: flex-end;
+  }
+  .stat-value { font-size: 28px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+  .stat-value.info { color: var(--info); }
+  .stat-value.warning { color: var(--warning); }
+  .stat-value.success { color: var(--success); }
+  .stat-label { color: var(--secondary); font-size: 13px; margin-top: 6px; max-width: 200px; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 14px;
+    font-size: 14px;
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--stroke);
+    vertical-align: top;
+  }
+  th {
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--secondary);
+    background: var(--elevated);
+  }
+  tr:last-child td { border-bottom: 0; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tbody tr.mark td { background: var(--fill); }
+  .split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+    margin-top: 16px;
+  }
+  @media (max-width: 800px) {
+    .split { grid-template-columns: 1fr; }
+  }
+  ol.steps, ul.plain { margin: 10px 0 0; padding-left: 1.2em; }
+  ol.steps li, ul.plain li { margin-top: 8px; }
+  ol.steps li:first-child, ul.plain li:first-child { margin-top: 0; }
+  .callout {
+    background: var(--fill);
+    border: 1px solid var(--stroke);
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin-top: 20px;
+  }
+  .callout.warn { background: color-mix(in srgb, var(--warning) 12%, var(--surface)); }
+  .callout h3 { margin-bottom: 6px; }
+  .callout p { margin-top: 8px; }
+  .bars { margin-top: 12px; display: grid; gap: 10px; }
+  .bar-row {
+    display: grid;
+    grid-template-columns: 168px 1fr 64px;
+    gap: 10px;
+    align-items: center;
+    font-size: 14px;
+  }
+  .bar-track { height: 18px; background: var(--elevated); border-radius: 4px; }
+  .bar-fill { height: 100%; background: var(--info); border-radius: 4px; }
+  .bar-fill.warn { background: var(--warning); }
+  .bar-fill.neutral { background: var(--tertiary); }
+  .bar-value { text-align: right; font-variant-numeric: tabular-nums; }
+  code { font-family: ui-monospace, "Cascadia Code", monospace; font-size: 0.92em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Spending less electricity on the same bug fixes</h1>
+  <p class="lede">This project runs coding agents on real GitHub bugs and writes down two things: whether the fix worked, and how much electricity the GPU used to produce it. This page is the record of a new agent, which we named Thrift. The full run is finished, and this arm stops here.</p>
+
+  <div class="stats">
+    <div>
+      <div class="stat-value warning">318 of 500</div>
+      <div class="stat-label">Bugs Thrift fixed. The agent it was copied from fixed 345 of the same 500.</div>
+    </div>
+    <div>
+      <div class="stat-value success">15.1 kJ</div>
+      <div class="stat-label">Average electricity per bug. The copied agent used 18.6 kJ.</div>
+    </div>
+    <div>
+      <div class="stat-value">10% less</div>
+      <div class="stat-label">On a typical bug, paired with the original, Thrift used less electricity.</div>
+    </div>
+    <div>
+      <div class="stat-value info">p = 0.004</div>
+      <div class="stat-label">The fix-rate gap is not a small-sample wobble. This arm stops.</div>
+    </div>
+  </div>
+
+  <div class="callout warn">
+    <h3>The bar was missed, so this arm stops</h3>
+    <p>Thrift had to fix at least as many bugs as the agent it was copied from, and it had to use less electricity on average. On all 500 bugs the electricity did fall, from 18.6 kJ to 15.1 kJ. The fixes did not: 318 against 345. A check of 100 bugs had looked like a wobble, 64 against 68, with p = 0.388. On the full set the same gap is 27 bugs only Thrift fixed against 54 only the original fixed, and p = 0.004. The written rule said the count must not fall. We are not tightening the token budget, and we are not copying this decision onto the other teams.</p>
+  </div>
+
+  <section>
+    <h2>What these agents are doing</h2>
+    <p>SWE-bench Verified is a set of 500 real bugs from open-source Python projects. For each bug the agent is shown the issue and a copy of the repository. It may read files, edit them, and run tests. When it is finished it submits a patch. A separate grader then runs tests the agent never saw. If those tests pass, the bug counts as fixed. We call one attempt at one bug an episode.</p>
+    <p>The model behind every agent here is the same: Qwen3.6-35B-A3B, a language model served on one NVIDIA H200 GPU at a time. The model is not trained for this project. We only change how the agent decides to call it.</p>
+    <p>Electricity is measured on that GPU while the model is answering, then we subtract what the card would have drawn sitting idle. The unit is the joule. A kilojoule (kJ) is a thousand joules. Writing new text is the expensive part. On the measurements in the Librarian paper, one word the model writes costs about as much as thirty words it has to read for the first time, and about as much as seven hundred words it rereads from a cache. So a method that makes the model write less, or call it less often, is the kind of saving this project is after. Shortening the prompt by throwing away text the GPU has already cached can cost more, not less.</p>
+  </section>
+
+  <section>
+    <h2>What Thrift is</h2>
+    <p>Thrift is an ordinary English word for being careful with what you spend. We used it as the name of a new agent whose only job is to spend less GPU time on a bug without giving up the fix.</p>
+    <p>It is not a new team of agents. It is an existing team, BOAD with a Librarian, plus one extra decision. That team already has a coordinator and two helpers. One helper reads the bug report and starts from scratch every time it is called. The other helper searches the code and remembers what it has already looked at. That memory is the Librarian. Each time the coordinator calls a helper, we call that call a wake.</p>
+    <p>Before every wake, Thrift looks at how the bug fix is going and picks one of three things:</p>
+    <ul class="plain">
+      <li><strong>A full call.</strong> Let the model write as much as it needs. This is what the original agent always does.</li>
+      <li><strong>A short call.</strong> Tell the model it may write at most 512 tokens, roughly a short paragraph plus one tool action, and ask it to take one next step. The rest of the prompt is unchanged.</li>
+      <li><strong>A skip.</strong> Do not call the model at all for this wake. This is allowed only when the agent’s own tests already pass, and at most twice per bug. The next wake is always a full call, so a skip cannot happen twice in a row.</li>
+    </ul>
+    <p>The point of the short call is the electricity. Most of the GPU cost is the text the model writes. Capping that text is a direct cut. The point of the skip is the same, taken further: if the patch already looks done, do not pay for another long answer just to admire it.</p>
+    <p>We were deliberately stingy with skips. A paper we borrowed from, ProgRouter, tried a blunt version of “skip whatever looks unproductive per joule” and its pass rate collapsed to 17.7% on another benchmark. So Thrift skips only in the safest case, and only twice.</p>
+  </section>
+
+  <section>
+    <h2>Where the ideas came from</h2>
+    <p>Nothing here is a new model. Each piece is a rule we copied from somewhere else and then narrowed so it would fit this stack.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Piece</th>
+          <th>In plain words</th>
+          <th>Taken from</th>
+          <th>What we did not take</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>A progress score</td>
+          <td>Before the official grader runs, look at what has already happened and say whether the attempt is stuck, still searching, partly edited, or looks done. The same history always gives the same answer.</td>
+          <td>ProgRouter, by Li, Abdelmoniem, and Wang (Findings of EMNLP 2026). They score how far a multi-agent workflow has come, then route the next step. <a href="https://aclanthology.org/2026.findings-emnlp.156/">Paper</a>, <a href="https://arxiv.org/abs/2608.25992">preprint</a>.</td>
+          <td>Their learned predictor and their sentence encoder. We use a handful of facts already in the log: did a file change, did a test pass, did the search agent open a new stretch of a file, is the agent stuck. “Looks done” means our own test passed. The hidden SWE-bench tests can still fail.</td>
+        </tr>
+        <tr>
+          <td>The team Thrift drives</td>
+          <td>Keep the coordinator, the bug-report helper, and the librarian who remembers earlier searches. Only the decision in front of each wake is new.</td>
+          <td>This repository’s BOAD + Librarian agent. We did not fork it. A switch named <code>thrift</code> is off for every published agent and on only for this one, so old results still mean what they meant.</td>
+          <td>Turning the decision on inside the published agent. If we had, we could no longer compare against it.</td>
+        </tr>
+        <tr>
+          <td>Where the short-call note goes</td>
+          <td>The line “you may write at most 512 tokens” is glued onto the end of the prompt. The beginning, which the GPU has often already cached, is left byte for byte the same.</td>
+          <td><a href="https://arxiv.org/abs/2610.34763">The Physical Cost of Context</a>, by Yu and others (arXiv:2610.34763). They showed that chopping the cached front of a prompt can raise GPU energy even while the token count falls.</td>
+          <td>Any rewrite of the earlier conversation.</td>
+        </tr>
+        <tr>
+          <td>An energy budget on the next call</td>
+          <td>Not built. The idea is to turn the joules still left for this bug into a cap on how many tokens the next call may write, and to refuse the call when the remainder cannot pay for a useful step.</td>
+          <td>EOP-LLM, by Huang and Shu (Findings of ACL 2026). <a href="https://aclanthology.org/2026.findings-acl.367/">Paper</a>.</td>
+          <td>Their in-model pruning. Those pieces were trained for a different model family.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>How Thrift decides</h2>
+    <p>First it scores the attempt. The score is only a label plus a number from 0 to 1. The number nudges up a little when the librarian opens a new part of a file. It never jumps the attempt into a better label by itself.</p>
+    <table>
+      <thead>
+        <tr><th>Label</th><th>What it means</th><th class="num">Starting score</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Broken</td><td>The agent is stuck repeating itself, or the test command cannot even start.</td><td class="num">0</td></tr>
+        <tr><td>Recoverable</td><td>Nothing has been edited yet. The first moment of a bug is this.</td><td class="num">0.25</td></tr>
+        <tr><td>Partial</td><td>A file was edited, and no test has passed since that edit.</td><td class="num">0.60</td></tr>
+        <tr><td>Done</td><td>A test command exited successfully after the last edit. This is not the official SWE-bench grade.</td><td class="num">1</td></tr>
+      </tbody>
+    </table>
+    <p class="caption">A command counts as a test when its text contains pytest, py.test, tox, unittest, nose, or nox. A failed edit does not count as an edit. A sentence in the chat does not count as an edit.</p>
+
+    <p>Then it walks this list and takes the first rule that matches. The names in parentheses are the labels written into the log.</p>
+    <ol class="steps">
+      <li>If the score could not be computed, make a full call. (<code>score_unavailable</code>)</li>
+      <li>If the previous wake was a skip, make a full call. A skip is never followed by another skip. (<code>retry_after_skip</code>)</li>
+      <li>If the previous wake was a short call and the model used the entire 512 tokens, it was probably cut off mid-action. Make a full call so it can finish. (<code>truncated_shorten</code>)</li>
+      <li>If a command failed since the last full call, make a full call. A new error is not a moment to be thrifty. (<code>new_failure</code>)</li>
+      <li>If no test has been run yet, make a full call. We do not skip the first attempt to reproduce the bug. (<code>first_test_unseen</code>)</li>
+      <li>If the attempt is broken or still has no edit, make a full call. (<code>regime_full</code>)</li>
+      <li>If a file is edited and the tests have not passed since, make a short call. Never a skip. The patch is unfinished. (<code>partial_shorten</code>)</li>
+      <li>If the tests look passed and we have already skipped twice, make a short call. (<code>skip_cap_spent</code>)</li>
+      <li>If the tests look passed and we have skipped fewer than twice, skip. Do not call the model. (<code>done_skip</code>)</li>
+    </ol>
+    <p>The short-call reminder, always the same words, is: “This wake may use at most 512 output tokens. Take one next action.”</p>
+  </section>
+
+  <section>
+    <h2>The older methods, and where we ported them from</h2>
+    <p>Before Thrift, this repository already compared eleven ways of arranging the same model. We did not change those eleven. They are the published background. Thrift is a twelfth name, compared against one of them: BOAD with a Librarian.</p>
+    <p>Two of the eleven are whole systems we ported. Two more are small habits we laid on top of those systems. Librarian itself is the method this repository was written to study. The combinations are what you get by crossing them. Eleven names, not eleven unrelated inventions.</p>
+    <table>
+      <thead>
+        <tr><th>Method</th><th>What a person should picture</th><th>Where it came from</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Vanilla</td>
+          <td>One agent, alone. It reads, edits, runs commands, and submits the patch. No helpers. This is the simple reference: how far one agent gets with no team at all.</td>
+          <td>The OpenHands software-agent toolkit, used here as a single agent.</td>
+        </tr>
+        <tr>
+          <td>HyperAgent</td>
+          <td>A planner that is not allowed to touch the repository. It asks three helpers, one at a time: one to find code, one to edit, one to run commands. Every helper starts with an empty memory on every call. They do not talk to each other.</td>
+          <td>Ported from <a href="https://github.com/FSoft-AI4Code/HyperAgent">HyperAgent</a>. Their original helpers had specialised code-search tools. We gave every helper the same ordinary tools, so a later comparison is about the team shape, not about a private tool.</td>
+        </tr>
+        <tr>
+          <td>BOAD</td>
+          <td>A coordinator that follows a fixed six-step plan and may also edit the code itself. It has two helpers, both of which forget everything between calls. One reads the bug report. One searches the code. This is the team Thrift starts from, before the Librarian is added.</td>
+          <td>Ported from the BOAD paper, arXiv:2512.23631, the two-helper setup in their appendix. Code: <a href="https://github.com/iamxjy/BOAD-SWE-Agent">BOAD-SWE-Agent</a>.</td>
+        </tr>
+        <tr>
+          <td>Librarian</td>
+          <td>Replace the “find the code” helper with one searcher that keeps a single conversation for the whole bug. Later searches resume that conversation instead of rereading the repository from zero. It returns pointers to lines, and it is warned if a file changed after it was shown. On HyperAgent the other two helpers stay forgetful. On BOAD the bug-report helper stays forgetful.</td>
+          <td>This repository. The paper is <em>Long Live the Librarian</em>, arXiv:2605.27787, EMNLP 2026. <a href="https://arxiv.org/abs/2605.27787">Paper</a>.</td>
+        </tr>
+        <tr>
+          <td>Last five observations</td>
+          <td>In a long conversation, keep the last five tool outputs in full and replace every older tool output with one fixed marker. The actions the agent took stay. The hope is a shorter prompt. On this hardware it often costs more, because the rewrite throws away cached text and the model then writes more.</td>
+          <td>Ported from SWE-agent’s “last N observations” history processor. We use N = 5, which is their default.</td>
+        </tr>
+        <tr>
+          <td>Caveman</td>
+          <td>Ask the model, in the instructions, to drop filler and keep the substance. The aim is fewer words written. The tools and the reasoning are supposed to stay the same. The name is the upstream project’s, not ours.</td>
+          <td>Ported from <a href="https://github.com/juliusbrussee/caveman">juliusbrussee/caveman</a>, the “full” terseness level. The instruction is appended to each helper’s existing role text.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="caption">The eleven published names are Vanilla, plus HyperAgent and BOAD each as themselves, with Librarian, with last-five, with Caveman, and with Caveman and Librarian together. Their logs live in <code>logs/h200/qwen36_35b_a3b_500</code>.</p>
+  </section>
+
+  <section>
+    <h2>What happened on the first 100 bugs</h2>
+    <p>We ran Thrift on the same 100 bugs used in an earlier Librarian study, and we compared each bug with the BOAD + Librarian episode that was already on disk. We did not rerun that older agent. Both sides use the same model, one GPU per bug, and a cleared prompt cache at the start of every bug so one bug’s leftover cache cannot change the next bug’s electricity.</p>
+    <p>We tried it twice. The first time, a short call was cut off at 256 tokens. That was too short: 1,109 of the 3,776 short calls ran into the ceiling, often in the middle of a tool action, and the next wake had to be a full call to repair it. We raised the ceiling to 512 tokens and ran the 100 again. The 256 run is kept so we can see the difference. It is not the result we are standing on. At 512, 538 of 3,828 short calls still hit the ceiling, about 14%. That is close to how often an uncapped call also writes 512 tokens or more, so we stopped moving the ceiling.</p>
+
+    <div class="split">
+      <div>
+        <h3>Bugs fixed, out of 100</h3>
+        <div class="bars" role="img" aria-label="Bugs fixed out of 100. Thrift at 512 tokens fixed 64. BOAD with Librarian fixed 68. Thrift at 256 tokens fixed 59.">
+          <div class="bar-row"><span>Thrift, 512 tokens</span><div class="bar-track"><div class="bar-fill warn" style="width:64%"></div></div><span class="bar-value">64</span></div>
+          <div class="bar-row"><span>BOAD + Librarian</span><div class="bar-track"><div class="bar-fill" style="width:68%"></div></div><span class="bar-value">68</span></div>
+          <div class="bar-row"><span>Thrift, 256 tokens</span><div class="bar-track"><div class="bar-fill neutral" style="width:59%"></div></div><span class="bar-value">59</span></div>
+        </div>
+      </div>
+      <div>
+        <h3>Average electricity per bug</h3>
+        <div class="bars" role="img" aria-label="Average kilojoules per bug. Thrift at 512 tokens used 17.2. BOAD with Librarian used 20.8. Thrift at 256 tokens used 14.9.">
+          <div class="bar-row"><span>Thrift, 512 tokens</span><div class="bar-track"><div class="bar-fill warn" style="width:78.2%"></div></div><span class="bar-value">17.2</span></div>
+          <div class="bar-row"><span>BOAD + Librarian</span><div class="bar-track"><div class="bar-fill" style="width:94.5%"></div></div><span class="bar-value">20.8</span></div>
+          <div class="bar-row"><span>Thrift, 256 tokens</span><div class="bar-track"><div class="bar-fill neutral" style="width:67.7%"></div></div><span class="bar-value">14.9</span></div>
+        </div>
+        <p class="caption">Kilojoules. The bar runs from 0 to 22. The 256-token average looks better because many answers were chopped off.</p>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Run</th>
+          <th class="num">Bugs fixed</th>
+          <th class="num">Words written</th>
+          <th class="num">Electricity</th>
+          <th class="num">Model calls</th>
+          <th class="num">Skips</th>
+          <th class="num">Short calls</th>
+          <th class="num">Died early</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="mark">
+          <td>Thrift, 512-token cap</td>
+          <td class="num">64</td>
+          <td class="num">22.9K</td>
+          <td class="num">17.2 kJ</td>
+          <td class="num">89</td>
+          <td class="num">188</td>
+          <td class="num">3,828</td>
+          <td class="num">2</td>
+        </tr>
+        <tr>
+          <td>BOAD + Librarian, same 100 bugs</td>
+          <td class="num">68</td>
+          <td class="num">26.8K</td>
+          <td class="num">20.8 kJ</td>
+          <td class="num">116</td>
+          <td class="num">0</td>
+          <td class="num">0</td>
+          <td class="num">2</td>
+        </tr>
+        <tr>
+          <td>Thrift, 256-token cap</td>
+          <td class="num">59</td>
+          <td class="num">20.1K</td>
+          <td class="num">14.9 kJ</td>
+          <td class="num">93</td>
+          <td class="num">186</td>
+          <td class="num">3,776</td>
+          <td class="num">5</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="caption">“Words written” is the average number of output tokens per bug, in thousands. “Model calls” is the average number of times the model was actually asked something. Skips are extra and are not in that average. Skip and short-call counts are totals across all 100 bugs. “Died early” means the agent got stuck or ran out of room and never submitted a normal patch. At 512 tokens both of those deaths were the agent stuck in a loop. The original agent, on these 100, had one stuck run and one that ran out of context.</p>
+
+    <h3 style="margin-top:22px">Bug by bug, not just on average</h3>
+    <p>An average can hide a trade. Here the two sides are paired: each bug is scored once by Thrift and once by the published agent.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Cap</th>
+          <th class="num">Both fixed it</th>
+          <th class="num">Only Thrift</th>
+          <th class="num">Only the original</th>
+          <th class="num">Neither</th>
+          <th class="num">Chance of this gap</th>
+          <th class="num">Typical electricity</th>
+          <th class="num">Typical words written</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>512 tokens</td>
+          <td class="num">60</td>
+          <td class="num">4</td>
+          <td class="num">8</td>
+          <td class="num">28</td>
+          <td class="num">p = 0.388</td>
+          <td class="num">1.004×</td>
+          <td class="num">0.984×</td>
+        </tr>
+        <tr>
+          <td>256 tokens</td>
+          <td class="num">52</td>
+          <td class="num">7</td>
+          <td class="num">16</td>
+          <td class="num">25</td>
+          <td class="num">p = 0.093</td>
+          <td class="num">0.920×</td>
+          <td class="num">0.896×</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>Read the 512-token row this way. On 60 bugs both agents fixed it. On 28 bugs neither did. Thrift fixed 4 that the original missed, and missed 8 that the original fixed. The p-value is from McNemar’s test, which looks only at those 12 disagreements and asks whether 4 against 8 is a real tilt or a small-sample wobble. At 0.388 it is a wobble. That does not put the four bugs back.</p>
+    <p>The last two columns are the typical bug, not the average. We divide Thrift’s number by the original’s number on each bug, then take the middle of those 100 ratios. At 512 tokens the typical bug used 0.4% more electricity and wrote 1.6% fewer tokens. The average electricity still fell, from 20.8 kJ to 17.2 kJ, because a few long, expensive bugs got shorter. The saving is in the tail, not in the ordinary bug.</p>
+    <p>Raising the cap from 256 to 512 bought five more fixes and spent about 2.3 kJ more per bug on average. That is the trade we accepted.</p>
+
+    <div class="split">
+      <div>
+        <h3>Fixed by Thrift, missed by the original</h3>
+        <ul class="plain">
+          <li>Django 11532</li>
+          <li>Django 15022</li>
+          <li>scikit-learn 13124</li>
+          <li>Sphinx 9230</li>
+        </ul>
+        <h3 style="margin-top:16px">Fixed by the original, missed by Thrift</h3>
+        <ul class="plain">
+          <li>Django 11490, 13512, 13551, 15280, 15503</li>
+          <li>requests 2931</li>
+          <li>scikit-learn 25102</li>
+          <li>SymPy 15017</li>
+        </ul>
+        <p class="caption">These eight and four are the 512-token run.</p>
+      </div>
+      <div>
+        <h3>How to read the loss</h3>
+        <p>Thrift called the model about 89 times per bug, against 116 for the original, and it wrote about 23 thousand tokens instead of 27 thousand. The skips were rare: 188 across 100 bugs, a little under two per bug, which is the cap. Almost all of the policy’s activity is short calls, 3,828 of them. The agent is not skipping its way through the bug. It is answering more briefly while the patch is half done.</p>
+        <p>Two runs died early on each side, so the four-bug gap is not a story about crashes. It is a story about patches that the hidden tests refused.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>What happened on all 500 bugs</h2>
+    <p>The 100-bug gap was four fixes, small enough to be chance. The full set is the same comparison with every bug: Thrift against the published BOAD + Librarian episodes already on disk, same model, one GPU per bug, cache cleared at the start of each bug. Logs are in <code>logs/thrift_500</code>. The run finished on 29 November 2026 with a grade for every bug.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Run</th>
+          <th class="num">Bugs fixed</th>
+          <th class="num">Words written</th>
+          <th class="num">Electricity</th>
+          <th class="num">Model calls</th>
+          <th class="num">Skips</th>
+          <th class="num">Short calls</th>
+          <th class="num">Died early</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="mark">
+          <td>Thrift, 512-token cap</td>
+          <td class="num">318</td>
+          <td class="num">20.3K</td>
+          <td class="num">15.1 kJ</td>
+          <td class="num">84.5</td>
+          <td class="num">910</td>
+          <td class="num">19,289</td>
+          <td class="num">22</td>
+        </tr>
+        <tr>
+          <td>BOAD + Librarian, same 500 bugs</td>
+          <td class="num">345</td>
+          <td class="num">24.1K</td>
+          <td class="num">18.6 kJ</td>
+          <td class="num">107.7</td>
+          <td class="num">0</td>
+          <td class="num">0</td>
+          <td class="num">12</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="caption">Averages per bug, except skips, short calls, and early deaths, which are totals. Model calls leave out skips. Thrift’s 22 early deaths are 21 runs stuck in a loop and 1 that ran out of context. The published agent had 8 stuck runs and 4 that ran out of context. Median electricity is 12.7 kJ against 12.8 kJ. The paired ratio, Thrift divided by the original on the same bug, then the middle of those 500 ratios, is 0.904 for electricity and 0.919 for words written.</p>
+
+    <h3 style="margin-top:22px">Bug by bug</h3>
+    <table>
+      <thead>
+        <tr>
+          <th class="num">Both fixed it</th>
+          <th class="num">Only Thrift</th>
+          <th class="num">Only the original</th>
+          <th class="num">Neither</th>
+          <th class="num">Chance of this gap</th>
+          <th class="num">Typical electricity</th>
+          <th class="num">Typical words written</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="num">291</td>
+          <td class="num">27</td>
+          <td class="num">54</td>
+          <td class="num">128</td>
+          <td class="num">p = 0.004</td>
+          <td class="num">0.904×</td>
+          <td class="num">0.919×</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>On 291 bugs both agents fixed it. On 128 neither did. Thrift fixed 27 that the original missed, and missed 54 that the original fixed. The p-value looks only at those 81 disagreements. A gap of 27 against 54 is unlikely to be chance.</p>
+    <p>The saving is real on an ordinary bug this time, not only in the average. The middle paired bug used about 10% less electricity and wrote about 8% fewer tokens. The average fell further, from 18.6 kJ to 15.1 kJ, because the long bugs got shorter too. Thrift called the model about 85 times per bug against 108, and it skipped 910 times across 500 bugs, still under the cap of two per bug. Almost all of the policy is still the short calls, 19,289 of them.</p>
+    <p>The losses do not sit on one rule. When both agents fixed the bug, Thrift skipped 1.87 times and made about 36 short calls. When only the original fixed it, Thrift skipped 1.59 times and made about 36 short calls. The bugs Thrift lost were not the ones that skipped more. The token ceiling was hit on 18% of short calls in those losses and on 12% when both passed. The bugs only Thrift fixed have plenty of cut-off short calls too, so raising the 512-token ceiling again is not what this split supports. Of the 54 bugs only the original fixed, 8 are runs where Thrift got stuck and the original finished and passed. The other 46 finished normally, and the hidden tests still failed.</p>
+    <p>That is the cost of answering more briefly across the episode. Another full run, or a change aimed at one rule, is not justified. The per-call energy budget and the idea of turning this decision on for the other teams both needed the fix rate to hold. They stay undesigned.</p>
+  </section>
+
+  <section>
+    <h2>How the older methods did on all 500 bugs</h2>
+    <p>This is the published comparison, recomputed from the saved logs rather than from an older spreadsheet that no longer matches them. Every row is 500 bugs. Thrift’s row is the finished 512-token run, highlighted.</p>
+    <p>“Fixed” is bugs whose hidden tests accepted the patch. “Words written” and “electricity” are averages per bug. “Model calls” is the average number of logged calls, rounded. For the older methods every call hits the model. For Thrift this column also counts the skips, so it reads 86 rather than the 84.5 real model calls in the section above. “Died early” is a run that crashed, got stuck, timed out, or ran out of context.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Method</th>
+          <th class="num">Bugs</th>
+          <th class="num">Fixed</th>
+          <th class="num">Words written</th>
+          <th class="num">Electricity</th>
+          <th class="num">Model calls</th>
+          <th class="num">Died early</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Vanilla, one agent alone</td><td class="num">500</td><td class="num">68.2% (341)</td><td class="num">17.2K</td><td class="num">13.8 kJ</td><td class="num">71</td><td class="num">8</td></tr>
+        <tr><td>BOAD</td><td class="num">500</td><td class="num">69.4% (347)</td><td class="num">24.8K</td><td class="num">19.0 kJ</td><td class="num">107</td><td class="num">10</td></tr>
+        <tr><td>BOAD + Librarian</td><td class="num">500</td><td class="num">69.0% (345)</td><td class="num">24.1K</td><td class="num">18.6 kJ</td><td class="num">108</td><td class="num">12</td></tr>
+        <tr class="mark"><td>Thrift, copied from that row</td><td class="num">500</td><td class="num">63.6% (318)</td><td class="num">20.3K</td><td class="num">15.1 kJ</td><td class="num">86</td><td class="num">22</td></tr>
+        <tr><td>BOAD + Caveman</td><td class="num">500</td><td class="num">62.0% (310)</td><td class="num">24.6K</td><td class="num">18.8 kJ</td><td class="num">113</td><td class="num">11</td></tr>
+        <tr><td>BOAD + Caveman + Librarian</td><td class="num">500</td><td class="num">64.4% (322)</td><td class="num">19.7K</td><td class="num">15.0 kJ</td><td class="num">94</td><td class="num">7</td></tr>
+        <tr><td>BOAD + last five observations</td><td class="num">500</td><td class="num">65.4% (327)</td><td class="num">41.1K</td><td class="num">41.4 kJ</td><td class="num">183</td><td class="num">59</td></tr>
+        <tr><td>HyperAgent</td><td class="num">500</td><td class="num">65.8% (329)</td><td class="num">44.8K</td><td class="num">30.3 kJ</td><td class="num">181</td><td class="num">6</td></tr>
+        <tr><td>HyperAgent + Librarian</td><td class="num">500</td><td class="num">68.0% (340)</td><td class="num">40.1K</td><td class="num">27.4 kJ</td><td class="num">180</td><td class="num">10</td></tr>
+        <tr><td>HyperAgent + Caveman</td><td class="num">500</td><td class="num">64.0% (320)</td><td class="num">37.1K</td><td class="num">25.2 kJ</td><td class="num">152</td><td class="num">6</td></tr>
+        <tr><td>HyperAgent + Caveman + Librarian</td><td class="num">500</td><td class="num">57.6% (288)</td><td class="num">34.8K</td><td class="num">24.3 kJ</td><td class="num">166</td><td class="num">13</td></tr>
+        <tr><td>HyperAgent + last five observations</td><td class="num">500</td><td class="num">57.4% (287)</td><td class="num">63.7K</td><td class="num">54.9 kJ</td><td class="num">291</td><td class="num">47</td></tr>
+      </tbody>
+    </table>
+    <p class="caption">Published rows read 28 November 2026, Thrift read 29 November 2026, one finished episode file per method. None of the 500 were missing. Thrift’s model-call count here includes its 910 skips, so it reads 86 rather than the 84.5 real model calls above. A single agent is the cheapest and already fixes about 68%. Adding a team costs electricity. Librarian trims that cost a little on BOAD and more on HyperAgent. Telling the model to be terse helps most when it is combined with the Librarian on BOAD. Forgetting old tool outputs, the last-five rows, is the expensive failure: more writing, far more electricity, and many runs that die early. Thrift fixes fewer bugs than BOAD + Librarian and uses less electricity than that row.</p>
+    <p>Each episode still owned one GPU, which is how the published episodes were measured, so the kilojoules of one bug can be set next to the kilojoules of another. The wall clock of the whole batch cannot. Thrift’s batch used three GPUs. The published batch used more. If one server had spread a single bug across several GPUs, the meter would have added those cards together and the number would no longer mean the same thing.</p>
+  </section>
+
+  <section>
+    <h2>Where this stops</h2>
+    <p>The progress score and Thrift itself are built. The 100-bug check and the 500-bug run are both finished. The fix rate fell on the full set, and the electricity fell with it. This arm stops on that result.</p>
+    <ul class="plain">
+      <li><strong>The 500-bug run is the measurement.</strong> Same Thrift rules, same 500 bugs as the table above, logs in <code>logs/thrift_500</code>. It showed the four-bug gap on the sample was the start of a real gap, not a wobble.</li>
+      <li><strong>A joule budget for the next call stays undesigned.</strong> That idea, from EOP-LLM, would set the short-call ceiling from the electricity still left for the bug. It needed the fix rate to hold. Today the ceiling stays the fixed 512 tokens, and we are not building the budget on top of a method that fixes fewer bugs.</li>
+      <li><strong>The other teams stay as they were.</strong> Turning the same decision on for HyperAgent, or for the terse and last-five variants, would be new names. Those names needed the fix rate to hold as well. The original eleven do not move.</li>
+    </ul>
+    <p>A learned “how much progress did we make” model, and pruning inside the model’s own forward pass, stay set aside. This experiment was one model and a rule in front of it.</p>
+  </section>
+</main>
+</body>
+</html>

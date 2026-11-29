@@ -196,6 +196,10 @@ def _collect_episode_paths(roots: tuple[Path, ...]) -> list[Path]:
     by_dir: dict[Path, Path] = {}
     for root in roots:
         for p in Path(root).rglob("*Evaluator_*.json"):
+            # ``.partial.json`` is a mid-run snapshot (no token usage or energy).
+            # Sorting by name would otherwise pick it over a later final file.
+            if ".partial." in p.name:
+                continue
             prev = by_dir.get(p.parent)
             if prev is None or p.name > prev.name:
                 by_dir[p.parent] = p

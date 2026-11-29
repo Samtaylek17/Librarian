@@ -157,7 +157,7 @@ class LLMCallLog:
 
     def total(self) -> dict[str, int]:
         return {
-            "input_tokens": sum(t.llm_stats.input_tokens for t in self.turns),
-            "output_tokens": sum(t.llm_stats.output_tokens for t in self.turns),
-            "cached_tokens": sum(t.llm_stats.cached_tokens for t in self.turns),
+            "input_tokens": sum((t.llm_stats.input_tokens if t.llm_stats else 0) for t in self.turns),
+            "output_tokens": sum((t.llm_stats.output_tokens if t.llm_stats else 0) for t in self.turns),
+            "cached_tokens": sum((t.llm_stats.cached_tokens if t.llm_stats else 0) for t in self.turns),
         }

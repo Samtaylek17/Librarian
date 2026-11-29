@@ -1,0 +1,37 @@
+# Serving
+
+## Overview
+
+This folder serves the model for an eval run. It stays outside the eval virtualenv. Formal numbers need this exact image, the energy endpoint, and a matching fingerprint across workers.
+
+## Key files
+
+| File | Owns |
+|---|---|
+| `vllm_serve_energy.sh` | Starts one GPU worker with the energy endpoint |
+| `vllm_with_energy.py` | Adds `GET /energy` and the dev mode the prefix reset needs |
+| `validate_vllm_server.py` | Checks the model id before a reportable run |
+| `reproduction_lock.json` | Frozen vLLM image and model revisions |
+| `build_vllm_image.sh` | Builds `librarian-vllm:0.19.1` once |
+
+## Commands
+
+```bash
+scripts/serving/build_vllm_image.sh
+CUDA_VISIBLE_DEVICES=0 VLLM_PORT=8000 scripts/serving/vllm_serve_energy.sh
+scripts/serving/validate_vllm_server.py --base-url http://localhost:8000/v1 --expected-model Qwen/Qwen3.6-35B-A3B-FP8
+```
+
+## Conventions
+
+- `CUDA_VISIBLE_DEVICES` is exactly one GPU per process.
+- Do not install vLLM into the project env. Use the locked image.
+- A formal dispatch reads `GET /experiment-info` and refuses mixed fingerprints.
+
+## Gotchas
+
+- `VLLM_SERVER_DEV_MODE=1` is required or `POST /reset_prefix_cache` fails and joules leak across episodes.
+- Pilot output is not reportable. Leave the image and flags unchanged after the pilot passes.
+- `--no-probe` is only for a dry run.
+
+_Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._

@@ -87,6 +87,7 @@ class BOADLibrarianConfig:
     drop_below_threshold: bool = True
     caveman_level: str | None = None
     last_n_observations: int | dict[str, int] | None = None
+    thrift: bool = False
 
 
 # ── II. SUB-AGENTS ───────────────────────────────────────────────────────
@@ -126,6 +127,13 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
     CAVEMAN_ROLES = ("orchestrator", "issue_analyzer", "librarian")
     LIBRARIAN_ID = "librarian"
     SUBAGENTS = SUBAGENTS
+
+    def _maybe_thrift(self, model, mr):
+        if not getattr(self, "thrift", False):
+            return model
+        from eval_pipeline.agents.runtime.thrift_model import ThriftModel
+
+        return ThriftModel(model, runner=self, runtime=mr)
 
     async def run_with_executor(self, instruction, work_dir, *, executor, runtime):
         assert self.docker is not None, "Call setup() first"
@@ -173,7 +181,10 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
 
         # issue_analyzer (edit-capable ephemeral sub)
         ia_spec = SUBAGENTS["issue_analyzer"]
-        ia_llm = maybe_wrap_last_n(mr.llm_model, self.last_n_observations, "issue_analyzer")
+        ia_llm = self._maybe_thrift(
+            maybe_wrap_last_n(mr.llm_model, self.last_n_observations, "issue_analyzer"),
+            mr,
+        )
         ia_agent, ia_tools = self.base_agent_builder(
             docker=self.docker, work_dir=work_dir, llm_model=ia_llm,
             agent_name=ia_spec.name,
@@ -196,7 +207,10 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
 
         # librarian (persistent by default; ephemeral under "persistence")
         lib_spec = SUBAGENTS["librarian"]
-        lib_llm = maybe_wrap_last_n(mr.llm_model, self.last_n_observations, "librarian")
+        lib_llm = self._maybe_thrift(
+            maybe_wrap_last_n(mr.llm_model, self.last_n_observations, "librarian"),
+            mr,
+        )
         lib_bash = make_view_only_bash(
             self.docker, work_dir,
             max_observation_length=runtime.max_observation_length,
@@ -247,7 +261,10 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
 
         # orchestrator (top-level)
         orch_spec = SUBAGENTS["orchestrator"]
-        orch_llm = maybe_wrap_last_n(mr.llm_model, self.last_n_observations, "orchestrator")
+        orch_llm = self._maybe_thrift(
+            maybe_wrap_last_n(mr.llm_model, self.last_n_observations, "orchestrator"),
+            mr,
+        )
         orchestrator, orch_tools = self.base_agent_builder(
             docker=self.docker, work_dir=work_dir, llm_model=orch_llm,
             agent_name=orch_spec.name,

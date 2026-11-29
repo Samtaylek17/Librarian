@@ -1,0 +1,47 @@
+{
+  "version": 2,
+  "skills": {
+    "docker-build-strategies": {
+      "source": "docker/skills",
+      "commit": "fbcef37a595f1e0cc992524e31360b25f936706f",
+      "sourceType": "github",
+      "skillPath": "skills/docker-build-strategies/SKILL.md",
+      "computedHash": "a9cc5c3839d60ec8e7ca390292e1d4784bc69cf962413cb17364e7b5a46783e1"
+    },
+    "httpx": {
+      "source": "CodeAtCode/oss-ai-skills",
+      "commit": "31df1698ca07798349fa9dfb744b80ed418a4b1c",
+      "sourceType": "github",
+      "skillPath": "frameworks/httpx/SKILL.md",
+      "computedHash": "2268bf139ccdf7c47df898a86c7e1de5e8ce00f06777ceb173ea690ee8b53200"
+    },
+    "openai-agents-sdk": {
+      "source": "laguagu/claude-code-nextjs-skills",
+      "commit": "e7bedc697c5122efd9a6f4b94201b4220e46dab1",
+      "sourceType": "github",
+      "skillPath": "skills/openai-agents-sdk/SKILL.md",
+      "computedHash": "aa665f54b05a55ca8987d926d1d0ffc9a5bc84b50f2aeee1b67b039769168921"
+    },
+    "openhands-sdk": {
+      "source": "OpenHands/extensions",
+      "commit": "87bd17d7fdcfc25917a38dc055ea0d4837effd55",
+      "sourceType": "github",
+      "skillPath": "skills/openhands-sdk/SKILL.md",
+      "computedHash": "a765824ae39819c75f354666ff8bee672e5abdb6d2be78255bc86eaaca5828f1"
+    },
+    "pytest-asyncio-patterns": {
+      "source": "testland/qa",
+      "commit": "3f673f054ac06bb623d8710123801109205d4a77",
+      "sourceType": "github",
+      "skillPath": "plugins/qa-unit-tests-python/skills/pytest-asyncio-patterns/SKILL.md",
+      "computedHash": "1a0a8d6d5ba9c8f308a5bb9d2fb29b48e0d5a4ee3aedf0301ee760008f1fa01c"
+    },
+    "vllm-deploy-docker": {
+      "source": "vllm-project/vllm-skills",
+      "commit": "c99623410c1531148ff9b39fe1dcb27efbf4bf23",
+      "sourceType": "github",
+      "skillPath": "plugins/vllm-skills/skills/vllm-deploy-docker/SKILL.md",
+      "computedHash": "0c0f93d034a53272d2fcce5d6082a2ca5b682967090e145d35e353e45b2c4512"
+    }
+  }
+}

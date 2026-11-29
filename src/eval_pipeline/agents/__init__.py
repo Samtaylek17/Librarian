@@ -124,6 +124,11 @@ def _make_boad_librarian(**kwargs: Any) -> BOADLibrarianMASRunner:
     )
 
 
+def _make_thrift(**kwargs: Any) -> BOADLibrarianMASRunner:
+    kwargs["thrift"] = True
+    return _make_boad_librarian(**kwargs)
+
+
 def _make_boad_librarian_caveman(**kwargs: Any) -> BOADLibrarianMASRunner:
     kwargs.setdefault("caveman_level", "full")
     return BOADLibrarianMASRunner(
@@ -248,6 +253,7 @@ AGENT_REGISTRY: dict[str, Callable | type] = {
     "boad_caveman": _make_boad_caveman,
     "boad_lastn": _make_boad_lastn,
     "boad_librarian": _make_boad_librarian,
+    "thrift": _make_thrift,
     "boad_librarian_caveman": _make_boad_librarian_caveman,
     "boad_librarian_rag": _make_boad_librarian_rag,
     "boad_librarian_nopersist": _make_boad_librarian_nopersist,

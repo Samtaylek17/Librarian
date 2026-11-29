@@ -85,6 +85,16 @@ class Observation:
 
 
 @dataclass
+class ProgressChoice:
+    """What this wake chose. Empty regime and score stay None."""
+
+    action: str
+    regime: str | None = None
+    score: float | None = None
+    rule: str = ""
+
+
+@dataclass
 class Turn:
     """One step of an agent's loop. The unit of the trajectory log."""
 
@@ -99,7 +109,8 @@ class Turn:
     llm_output_text: str = ""
     raw_output: list[dict] = field(default_factory=list)
     parsed_actions: list[dict] = field(default_factory=list)
-    llm_stats: LLMStats = field(default_factory=LLMStats)
+    llm_stats: LLMStats | None = field(default_factory=LLMStats)
 
     # ── observations (one per parsed action) ──
     observations: list[Observation] = field(default_factory=list)
+    progress_choice: ProgressChoice | None = None

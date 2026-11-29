@@ -73,7 +73,7 @@ AVAILABLE_AGENTS = [
     "hyperagent_librarian_noscope", "hyperagent_librarian_nofresh",
     "hyperagent_exec_librarian",
     "boad", "boad_caveman", "boad_lastn",
-    "boad_librarian", "boad_librarian_caveman", "boad_librarian_rag",
+    "boad_librarian", "thrift", "boad_librarian_caveman", "boad_librarian_rag",
     "boad_librarian_nopersist", "boad_librarian_nopointer",
     "boad_librarian_noscope", "boad_librarian_nofresh",
 ]

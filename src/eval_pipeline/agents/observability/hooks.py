@@ -10,6 +10,7 @@ from eval_pipeline.agents.runtime.agent_registry import (
     clear_last_child_agent_id,
     last_child_agent_id,
 )
+from eval_pipeline.agents.runtime.progress_wake import ACTIVE_CHOICE, append_note
 from eval_pipeline.agents.runtime.turn import (
     ExecStats,
     LLMStats,
@@ -398,6 +399,18 @@ class LLMCallLogHooks(_RunHooksBase):
             ),
             observations=[],
         )
+        choice = ACTIVE_CHOICE.get()
+        if choice is not None:
+            turn.progress_choice = choice.logged()
+            if choice.action == "skip":
+                turn.llm_input = []
+                turn.llm_output_text = ""
+                turn.raw_output = []
+                turn.parsed_actions = []
+                turn.llm_stats = None
+            elif choice.action == "shorten" and choice.note:
+                turn.llm_input = append_note(turn.llm_input, choice.note)
+            ACTIVE_CHOICE.set(None)
         self.call_log.record_turn(turn)
         self._current_turn = turn
         self._turn_index += 1
