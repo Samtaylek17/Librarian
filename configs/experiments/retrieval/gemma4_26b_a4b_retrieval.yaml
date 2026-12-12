@@ -1,11 +1,11 @@
-title: librarian_rag_500_seed0
+title: librarian_rag_500_seed0_gemma4
 description: "3 librarian variants \xD7 2 retrieval backends \xD7 500 SWE-bench Verified\
   \ tasks (1 seed). All RAG runs share retrieval_max_pairs=5 and retrieval_threshold=0.0\
   \ (budget-only control). The SFR backend delegates to the embedding endpoint\
   \ in each run's retrieval_endpoint (see RETRIEVAL_ENDPOINT in .env.example)."
 base:
   benchmark: swe_bench
-  model: Qwen/Qwen3.6-35B-A3B-FP8
+  model: RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic
   max_observation_length: 16000
   max_iterations: 1000
   run_timeout: 36000

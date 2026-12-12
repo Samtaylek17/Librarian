@@ -175,6 +175,15 @@ class LLMLoggingProxy:
                         request_data = json.loads(body)
                     except json.JSONDecodeError:
                         pass
+                    if isinstance(request_data, dict) and "messages" in request_data:
+                        # Per model role order fix (e.g. Devstral).
+                        from eval_pipeline.agents.llm.profiles import normalize_messages
+                        fixed = normalize_messages(
+                            request_data["messages"], request_data.get("model"),
+                        )
+                        if fixed is not request_data["messages"]:
+                            request_data["messages"] = fixed
+                            body = json.dumps(request_data).encode()
 
                 is_streaming = request_data and request_data.get("stream")
 

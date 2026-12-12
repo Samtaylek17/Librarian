@@ -5,7 +5,7 @@ description: Leave-one-out librarian ablations (L3 nopersist / L4 nopointer / L5
   for comparability with existing L1/L2 results.
 base:
   benchmark: swe_bench
-  model: Qwen/Qwen3.6-27B-FP8
+  model: mistralai/Devstral-Small-2-24B-Instruct-2512
   max_observation_length: 30000
   max_iterations: 1000
   run_timeout: 36000

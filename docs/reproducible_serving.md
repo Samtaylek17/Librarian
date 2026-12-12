@@ -1,5 +1,7 @@
 # Reproducible Qwen3.6 serving
 
+> **Backbone change (2026-12-12).** The project no longer serves models from Chinese labs. The Qwen3.6 backbones were replaced by `RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic` (MoE, replaces Qwen3.6-35B-A3B) and `mistralai/Devstral-Small-2-24B-Instruct-2512` (dense, replaces Qwen3.6-27B), served on the same vLLM 0.19.1 image. The reproduction lock now pins a tool call parser per model (`gemma4`, `mistral`), plus Gemma's `gemma4` reasoning parser and chat template. Qwen references below describe how the archived results were produced.
+
 The repository's agent/evaluation environment and its model-serving environment
 are intentionally separate. Do not install or upgrade vLLM in `.venv`. The old
 vLLM 0.9.2 stack cannot load Qwen3.6 and does not register `qwen3_xml`.
@@ -52,7 +54,7 @@ CUDA_VISIBLE_DEVICES=1 VLLM_PORT=8001 \
   scripts/serving/vllm_serve_energy.sh
 ```
 
-Set `VLLM_MODEL=Qwen/Qwen3.6-27B-FP8` for the 27B matrices. Each process must
+Set `VLLM_MODEL=mistralai/Devstral-Small-2-24B-Instruct-2512` for the Devstral matrices. Each process must
 see exactly one GPU. The launcher preserves the experiment's 131,072-token
 context, FP8 model, prefix caching, memory utilization, and parser flags. Its
 stdout/stderr is also retained under `logs/serving/` for anomaly diagnosis.
@@ -70,7 +72,7 @@ Run the non-reportable protocol against every worker:
 ```bash
 scripts/serving/validate_vllm_server.py \
   --base-url http://localhost:8000/v1 \
-  --expected-model Qwen/Qwen3.6-35B-A3B-FP8
+  --expected-model RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic
 ```
 
 It warms the server while checking ordinary generation, single and parallel
@@ -82,7 +84,7 @@ Start the unchanged matrix, retaining its declared YAML order:
 
 ```bash
 python scripts/run_matrix.py \
-  --spec configs/experiments/main_results/qwen36_35b_a3b_500.yaml \
+  --spec configs/experiments/main_results/gemma4_26b_a4b_500.yaml \
   --urls http://localhost:8000/v1,http://localhost:8001/v1 \
   --reset-prefix-cache
 ```

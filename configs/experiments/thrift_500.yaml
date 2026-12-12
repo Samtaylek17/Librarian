@@ -1,10 +1,10 @@
 title: thrift_500
 description: thrift on the 500 SWE-bench Verified ids in logs/h200/qwen36_35b_a3b_500. Same base settings
-  as thrift_100. The paired baseline is the published boad_librarian run on these ids. This file does
+  as thrift_100. Warning, the backbone moved from Qwen3.6-35B-A3B to Gemma 4; the archived baseline below was run on Qwen, so rerun boad_librarian on Gemma 4 before pairing. The paired baseline is the published boad_librarian run on these ids. This file does
   not run that agent again.
 base:
   benchmark: swe_bench
-  model: Qwen/Qwen3.6-35B-A3B-FP8
+  model: RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic
   max_observation_length: 30000
   max_iterations: 1000
   run_timeout: 36000

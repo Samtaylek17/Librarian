@@ -41,7 +41,7 @@ CUDA_VISIBLE_DEVICES=0 VLLM_PORT=8000 scripts/serving/vllm_serve_energy.sh
 # In a second shell, before any reportable run:
 scripts/serving/validate_vllm_server.py \
     --base-url http://localhost:8000/v1 \
-    --expected-model Qwen/Qwen3.6-35B-A3B-FP8
+    --expected-model RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic
 ```
 
 The script wraps `scripts/serving/vllm_with_energy.py`, which adds
@@ -68,7 +68,7 @@ has a result JSON is skipped):
 
 ```bash
 python scripts/run_matrix.py \
-    --spec configs/experiments/main_results/qwen36_35b_a3b_500.yaml \
+    --spec configs/experiments/main_results/gemma4_26b_a4b_500.yaml \
     --urls http://localhost:8000/v1,http://localhost:8001/v1 \
     --reset-prefix-cache
 ```
@@ -80,8 +80,8 @@ remote docker daemons.
 
 | Matrix in `configs/experiments/` | What it establishes |
 |---|---|
-| `main_results/qwen36_{35b_a3b,27b}_500.yaml` | Main table, difficulty stratification, role-token and turns-per-wake analyses |
-| `retrieval/qwen36_{35b_a3b,27b}_retrieval.yaml` | Librarian vs BM25 vs SFR-dense |
+| `main_results/{gemma4_26b_a4b,devstral_small2_24b}_500.yaml` | Main table, difficulty stratification, role-token and turns-per-wake analyses |
+| `retrieval/{gemma4_26b_a4b,devstral_small2_24b}_retrieval.yaml` | Librarian vs BM25 vs SFR-dense |
 | `librarian_ablation_100.yaml` | Which of the four mechanisms drives the gain |
 | `exec_librarian_persist_100.yaml` | Whether persistence helps a non-navigation role |
 | `live_verified_100.yaml` | Whether the effect holds on SWE-bench-Live |

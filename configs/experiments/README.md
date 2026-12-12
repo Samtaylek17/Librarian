@@ -1,15 +1,15 @@
 # Experiment matrices
 
 Each YAML is a run matrix consumed by `scripts/run_matrix.py`. The main
-experiments use **SWE-Bench Verified (500 tasks)** and the two Qwen3.6
-backbones (`Qwen/Qwen3.6-35B-A3B-FP8`, `Qwen/Qwen3.6-27B-FP8`).
+experiments use **SWE-Bench Verified (500 tasks)** and two backbones (Gemma 4 26B A4B MoE and Devstral Small 2 24B dense, which replaced
+Qwen3.6-35B-A3B and Qwen3.6-27B on 2026-12-12: `RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic`, `mistralai/Devstral-Small-2-24B-Instruct-2512`).
 
 ```
 example.yaml          Minimal template (start here).
 
 main_results/         One full-matrix config per backbone (500 tasks each):
-                        qwen36_35b_a3b_500.yaml   Qwen3.6-35B-A3B
-                        qwen36_27b_500.yaml       Qwen3.6-27B
+                        gemma4_26b_a4b_500.yaml       Gemma 4 26B A4B (MoE)
+                        devstral_small2_24b_500.yaml  Devstral Small 2 24B (dense)
                       Each runs all BOAD/HyperAgent variants — base, +Librarian,
                       +LastNObservation, +Caveman, +Caveman+Librarian — plus the
                       vanilla single-agent difficulty reference (11 agents × 500).
@@ -20,8 +20,8 @@ main_results/         One full-matrix config per backbone (500 tasks each):
 
 retrieval/            Retrieval comparison (Librarian vs BM25 vs SFR-dense),
                       one per backbone:
-                        qwen36_35b_a3b_retrieval.yaml   Qwen3.6-35B-A3B
-                        qwen36_27b_retrieval.yaml       Qwen3.6-27B
+                        gemma4_26b_a4b_retrieval.yaml       Gemma 4 26B A4B
+                        devstral_small2_24b_retrieval.yaml  Devstral Small 2 24B
                       The retrieval table samples 100 common tasks from these runs
                       + the main-results Librarian runs (analysis/retrieval_comparison.py).
                       The `sfr_code` backend needs the SFR embedding server
@@ -33,7 +33,7 @@ librarian_ablation_100.yaml
                       L3 nopersist / L4 nopointer / L5 noscope / L6 nofresh — on
                       hyperagent_librarian + boad_librarian (8 agents). 100 tasks
                       drawn from the 500-task universe with
-                      random.Random(42).sample(sorted(ids), 100), seed 0, Qwen3.6-27B.
+                      random.Random(42).sample(sorted(ids), 100), seed 0, Devstral Small 2 24B.
                       Base settings match main_results so L1/L2 numbers stay
                       comparable. Tests: analysis/significance/ablation_wilcoxon_*.py.
 

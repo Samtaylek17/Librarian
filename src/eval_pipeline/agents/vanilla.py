@@ -29,7 +29,7 @@ from eval_pipeline.utils.docker import DockerExecutor
 @dataclass
 class VanillaConfig:
 
-    model: str = "Qwen/Qwen3.6-35B-A3B-FP8"
+    model: str = "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic"
     run_timeout: int = 7200
     base_url: str = ""
     api_key: str = ""

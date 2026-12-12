@@ -19,7 +19,7 @@ This folder serves the model for an eval run. It stays outside the eval virtuale
 ```bash
 scripts/serving/build_vllm_image.sh
 CUDA_VISIBLE_DEVICES=0 VLLM_PORT=8000 scripts/serving/vllm_serve_energy.sh
-scripts/serving/validate_vllm_server.py --base-url http://localhost:8000/v1 --expected-model Qwen/Qwen3.6-35B-A3B-FP8
+scripts/serving/validate_vllm_server.py --base-url http://localhost:8000/v1 --expected-model RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic
 ```
 
 ## Conventions

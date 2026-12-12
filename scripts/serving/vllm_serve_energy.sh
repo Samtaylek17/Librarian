@@ -14,8 +14,11 @@
 #
 # Env (all optional unless noted, shown with defaults):
 #   VLLM_PORT   (required)                  OpenAI API port to serve on
-#   VLLM_MODEL  Qwen/Qwen3.6-35B-A3B-FP8    model to serve (paper backbones:
-#                                           Qwen3.6-35B-A3B-FP8 / Qwen3.6-27B-FP8)
+#   VLLM_MODEL  RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic
+#                                           model to serve; must be a key of
+#                                           reproduction_lock.json (backbones:
+#                                           Gemma 4 26B A4B FP8 MoE /
+#                                           Devstral Small 2 24B FP8 dense)
 #   REPO_ROOT   <git toplevel>              path to this repository
 #   VLLM_IMAGE  librarian-vllm:0.19.1       image built by build_vllm_image.sh
 #   VLLM_HF_CACHE <repo>/.cache/huggingface checkpoint cache on large storage
@@ -31,7 +34,7 @@ if [ -z "${VLLM_PORT:-}" ]; then
 fi
 
 REPO_ROOT="${REPO_ROOT:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || pwd)}"
-VLLM_MODEL="${VLLM_MODEL:-Qwen/Qwen3.6-35B-A3B-FP8}"
+VLLM_MODEL="${VLLM_MODEL:-RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic}"
 VLLM_IMAGE="${VLLM_IMAGE:-librarian-vllm:0.19.1}"
 VLLM_HF_CACHE="${VLLM_HF_CACHE:-$REPO_ROOT/.cache/huggingface}"
 VLLM_CACHE="${VLLM_CACHE:-$REPO_ROOT/.cache/vllm}"
@@ -53,14 +56,21 @@ import sys
 
 with open(sys.argv[1]) as f:
     lock = json.load(f)
-revision = lock["models"].get(sys.argv[2])
-if revision is None:
-    raise SystemExit(f"model {sys.argv[2]!r} is absent from {sys.argv[1]}")
-print(revision)
+if lock.get("schema_version") != 2:
+    raise SystemExit(f"{sys.argv[1]} must have schema_version 2")
+entry = lock["models"].get(sys.argv[2])
+if entry is None:
+    raise SystemExit(
+        f"model {sys.argv[2]!r} is absent from {sys.argv[1]}; locked models: "
+        + ", ".join(sorted(lock["models"]))
+    )
+print(entry["revision"])
 print(lock["vllm_version"])
 print(lock["minimum_vllm_version"])
-print(lock["tool_call_parser"])
+print(entry["tool_call_parser"])
 print(lock["reproduction_status"])
+print(entry.get("reasoning_parser") or "")
+print(entry.get("chat_template") or "")
 PY
 )"; then
     exit 1
@@ -71,6 +81,18 @@ LOCKED_VLLM_VERSION="${LOCK_VALUES[1]}"
 MINIMUM_VLLM_VERSION="${LOCK_VALUES[2]}"
 TOOL_CALL_PARSER="${LOCK_VALUES[3]}"
 REPRODUCTION_STATUS="${LOCK_VALUES[4]}"
+REASONING_PARSER="${LOCK_VALUES[5]:-}"
+CHAT_TEMPLATE="${LOCK_VALUES[6]:-}"
+
+# Per model serving flags come only from the lock, so every worker serving the
+# same model gets identical flags.
+MODEL_ARGS=()
+if [ -n "$REASONING_PARSER" ]; then
+    MODEL_ARGS+=(--reasoning-parser "$REASONING_PARSER")
+fi
+if [ -n "$CHAT_TEMPLATE" ]; then
+    MODEL_ARGS+=(--chat-template "$CHAT_TEMPLATE")
+fi
 
 if ! IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$VLLM_IMAGE" 2>/dev/null)"; then
     echo "ERROR: serving image $VLLM_IMAGE is not built locally."
@@ -92,6 +114,7 @@ echo "Node: $(hostname)"
 echo "GPU:  $(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null || echo n/a)"
 echo "Port: $VLLM_PORT   Model: $VLLM_MODEL"
 echo "Revision: $MODEL_REVISION"
+echo "Tool parser: $TOOL_CALL_PARSER   Reasoning parser: ${REASONING_PARSER:-none}"
 echo "Image: $IMAGE_ID"
 echo "Server log: $SERVER_LOG"
 echo "==========================="
@@ -140,7 +163,8 @@ docker run --rm \
     --enable-prefix-caching \
     --enable-prompt-tokens-details \
     --enable-auto-tool-choice \
-    --tool-call-parser "$TOOL_CALL_PARSER" 2>&1 | tee -a "$SERVER_LOG"
+    --tool-call-parser "$TOOL_CALL_PARSER" \
+    "${MODEL_ARGS[@]}" 2>&1 | tee -a "$SERVER_LOG"
 status=${PIPESTATUS[0]}
 set -e
 exit "$status"

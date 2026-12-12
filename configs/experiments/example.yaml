@@ -7,7 +7,7 @@
 title: example
 base:                               # inherited by every run
   benchmark: swe_bench
-  model: Qwen/Qwen3.6-35B-A3B-FP8   # paper backbones: 35B-A3B / 27B-FP8
+  model: RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic   # paper backbones: 35B-A3B / 27B-FP8
   max_observation_length: 16000
   max_iterations: 1000
   run_timeout: 1800

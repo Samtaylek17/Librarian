@@ -1,12 +1,12 @@
 title: thrift_100
 description: 100 tasks copied from librarian_ablation_100.yaml. The model is
-  Qwen/Qwen3.6-35B-A3B-FP8, matching the H200 runs in
-  logs/h200/qwen36_35b_a3b_500. The only agent is thrift. The paired baseline
+  RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic, replacing the Qwen3.6-35B-A3B model of the H200 runs in
+  logs/h200/qwen36_35b_a3b_500. The only agent is thrift. Warning, the backbone moved from Qwen3.6-35B-A3B to Gemma 4; the archived baseline below was run on Qwen, so rerun boad_librarian on Gemma 4 before pairing. The paired baseline
   is the published boad_librarian run on these same ids. This file does not
   run that agent again.
 base:
   benchmark: swe_bench
-  model: Qwen/Qwen3.6-35B-A3B-FP8
+  model: RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic
   max_observation_length: 30000
   max_iterations: 1000
   run_timeout: 36000

@@ -208,6 +208,14 @@ class VllmLLM:
 
             SUCCESS_ATTEMPT_WINDOW.set(None)
 
+            # Per model role order fix (e.g. Devstral) before the request is
+            # sent, logged, or rendered, so every record matches the wire.
+            from eval_pipeline.agents.llm.profiles import normalize_messages
+            if "messages" in kwargs:
+                kwargs["messages"] = normalize_messages(
+                    kwargs["messages"], kwargs.get("model") or self._model,
+                )
+
             attempts: list[dict] = []
             captured_exc: Exception | None = None
             resp = None

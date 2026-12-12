@@ -418,7 +418,7 @@ def test_matrix_file_copies_the_100_tasks_and_runs_only_thrift():
     root = Path(__file__).resolve().parents[1]
     source = yaml.safe_load((root / "configs/experiments/librarian_ablation_100.yaml").read_text())
     matrix = yaml.safe_load((root / "configs/experiments/thrift_100.yaml").read_text())
-    assert matrix["base"]["model"] == "Qwen/Qwen3.6-35B-A3B-FP8"
+    assert matrix["base"]["model"] == "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic"
     source_base = dict(source["base"])
     matrix_base = dict(matrix["base"])
     source_base.pop("model")

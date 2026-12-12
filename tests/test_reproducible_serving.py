@@ -26,8 +26,8 @@ vllm_with_energy = _load_module(
 )
 
 
-MODEL = "Qwen/Qwen3.6-35B-A3B-FP8"
-REVISION = "95a723d08a9490559dae23d0cff1d9466213d989"
+MODEL = "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic"
+REVISION = "24225d6fc3613bb4367d1b48953d2c35722c9135"
 
 
 def _argv(*, port: int = 8000) -> list[str]:
@@ -42,7 +42,7 @@ def _argv(*, port: int = 8000) -> list[str]:
         str(port),
         "--enable-prefix-caching",
         "--tool-call-parser",
-        "qwen3_xml",
+        "gemma4",
     ]
 
 
@@ -50,7 +50,7 @@ def _environ() -> dict[str, str]:
     return {
         "VLLM_MIN_VERSION": "0.19.0",
         "VLLM_EXPECTED_VERSION": "0.19.1",
-        "VLLM_EXPECTED_TOOL_PARSER": "qwen3_xml",
+        "VLLM_EXPECTED_TOOL_PARSER": "gemma4",
         "VLLM_EXPECTED_MODEL": MODEL,
         "VLLM_MODEL_REVISION": REVISION,
         "VLLM_EXPECTED_GPU_COUNT": "1",
@@ -80,7 +80,7 @@ def test_serving_preflight_accepts_locked_contract():
         argv=_argv(),
         environ=_environ(),
         vllm_version="0.19.1",
-        tool_parsers={"hermes", "qwen3_xml"},
+        tool_parsers={"hermes", "gemma4"},
         visible_gpu_count=1,
     )
 
@@ -88,7 +88,7 @@ def test_serving_preflight_accepts_locked_contract():
         "model": MODEL,
         "model_revision": REVISION,
         "tokenizer_revision": REVISION,
-        "tool_call_parser": "qwen3_xml",
+        "tool_call_parser": "gemma4",
         "vllm_version": "0.19.1",
     }
 
@@ -96,9 +96,9 @@ def test_serving_preflight_accepts_locked_contract():
 @pytest.mark.parametrize(
     ("version", "parsers", "gpu_count", "message"),
     [
-        ("0.9.2", {"qwen3_xml"}, 1, "older than required"),
+        ("0.9.2", {"gemma4"}, 1, "older than required"),
         ("0.19.1", {"hermes"}, 1, "is unavailable"),
-        ("0.19.1", {"qwen3_xml"}, 2, "expected 1 visible GPU"),
+        ("0.19.1", {"gemma4"}, 2, "expected 1 visible GPU"),
     ],
 )
 def test_serving_preflight_rejects_drift(version, parsers, gpu_count, message):
@@ -206,5 +206,26 @@ def test_lock_matches_container_base_and_contains_full_model_revisions():
 
     assert dockerfile.splitlines()[0] == f"FROM {lock['base_image']}"
     assert lock["vllm_version"] == "0.19.1"
-    assert lock["tool_call_parser"] == "qwen3_xml"
-    assert all(len(revision) == 40 for revision in lock["models"].values())
+    assert lock["schema_version"] == 2
+    for entry in lock["models"].values():
+        assert len(entry["revision"]) == 40
+        assert entry["tool_call_parser"]
+
+
+def test_lock_serves_only_the_two_backbones_and_no_chinese_lab_models():
+    import re
+
+    lock = json.loads(
+        (run_matrix.REPO_ROOT / "scripts/serving/reproduction_lock.json").read_text()
+    )
+    assert set(lock["models"]) == {
+        "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic",
+        "mistralai/Devstral-Small-2-24B-Instruct-2512",
+    }
+    banned = re.compile(
+        r"qwen|deepseek|glm|kimi|moonshot|minimax|seed-?oss|baichuan|internlm|hunyuan|ernie|yi-",
+        re.I,
+    )
+    assert not [m for m in lock["models"] if banned.search(m)]
+    assert lock["models"]["RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic"]["tool_call_parser"] == "gemma4"
+    assert lock["models"]["mistralai/Devstral-Small-2-24B-Instruct-2512"]["tool_call_parser"] == "mistral"

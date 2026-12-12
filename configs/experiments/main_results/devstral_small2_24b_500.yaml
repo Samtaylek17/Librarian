@@ -1,9 +1,9 @@
-title: qwen36_27b_500
-description: 'Main-results matrix on SWE-Bench Verified (500 tasks, seed 0) for Qwen3.6-27B: all BOAD/HyperAgent variants
+title: devstral_small2_24b_500
+description: 'Main-results matrix on SWE-Bench Verified (500 tasks, seed 0) for Devstral Small 2 24B FP8 (replaces Qwen3.6-27B): all BOAD/HyperAgent variants
   (base, +Librarian, +LastNObservation, +Caveman, +Caveman+Librarian) plus the vanilla single-agent difficulty reference.'
 base:
   benchmark: swe_bench
-  model: Qwen/Qwen3.6-27B-FP8
+  model: mistralai/Devstral-Small-2-24B-Instruct-2512
   max_observation_length: 30000
   max_iterations: 1000
   run_timeout: 36000

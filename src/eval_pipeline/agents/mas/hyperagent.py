@@ -44,7 +44,7 @@ __all__ = ["HyperAgentConfig", "HyperAgentMASRunner", "SUBAGENTS"]
 # ── I. CONFIG ────────────────────────────────────────────────────────────
 @dataclass
 class HyperAgentConfig:
-    model: str = "Qwen/Qwen3.6-35B-A3B-FP8"
+    model: str = "RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic"
     run_timeout: int = 3600
     base_url: str = "http://localhost:8000/v1"
     api_key: str = "dummy"
