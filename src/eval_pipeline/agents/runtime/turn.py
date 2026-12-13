@@ -68,6 +68,16 @@ class ExecStats:
     truncated: bool = False
 
 
+@dataclass(frozen=True)
+class LedgerDecision:
+    action: str
+    reason: str
+    fingerprint: str | None
+    generation: int
+    source_agent: str | None = None
+    source_turn: int | None = None
+
+
 @dataclass
 class Observation:
     """The result of executing one parsed action.
@@ -82,6 +92,7 @@ class Observation:
     payload: str = ""
     exec_stats: ExecStats = field(default_factory=ExecStats)
     child_agent_id: str | None = None
+    ledger_decision: LedgerDecision | None = None
 
 
 @dataclass

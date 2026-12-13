@@ -264,6 +264,7 @@ def write_manifest(*, spec: dict, spec_path: str, args, urls: list[str],
     data["dispatch_runs"].append({
         "started_at": _time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "n_runs": len(runs),
+        "only_agent": getattr(args, "only_agent", None),
         "n_workers": len(urls),
         "urls": urls,
         "reset_prefix_cache": bool(args.reset_prefix_cache),
@@ -665,7 +666,8 @@ def worker_loop(url: str, plan: list[tuple[int, dict]],
                 rc = proc.wait()
         dt = time.time() - t0
 
-        if router is not None and server is not None:
+        if router is not None and server is not None and rc != 4:
+            # rc 4 (FALCON quarantine) keeps the task execution slot held.
             router.release(server.name)
 
         url_dead_after = (
@@ -677,7 +679,8 @@ def worker_loop(url: str, plan: list[tuple[int, dict]],
         )
 
         queued_eval = False
-        if (run_phase == "agent" and rc == 0 and not timed_out):
+        quarantined = rc == 4 and not timed_out
+        if (run_phase == "agent" and rc in (0, 4) and not timed_out):
             partial = find_partial_in(ldir)
             if partial is None:
                 rc = 1
@@ -702,6 +705,18 @@ def worker_loop(url: str, plan: list[tuple[int, dict]],
 
         with lock:
             in_progress.discard(rid)
+            if quarantined:
+                # Spec 0004: FALCON could not settle execution or cleanup.
+                # The patch is graded if saved, but this worker takes no
+                # further episodes until an operator reconciles late Docker
+                # resources and serving quiescence and restarts the matrix.
+                counter["quarantined"] = counter.get("quarantined", 0) + 1
+                unhealthy_urls.add(url)
+                print(f"[QUARANTINE {idx:>4d}] {rid}  url={url}  log={stdout_log}  "
+                      f"eval_queued={queued_eval}  — worker retired; reconcile "
+                      f"labeled Docker resources (label eval_pipeline.falcon.episode) "
+                      f"before reuse")
+                return
             if queued_eval:
                 host_str = f"  host={server.name}" if server else ""
                 print(
@@ -741,6 +756,7 @@ def url_slug(url: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True, help="Matrix YAML path")
+    ap.add_argument("--only-agent", help="Run only this agent from the matrix")
     ap.add_argument("--urls", help="Comma-separated vLLM URLs")
     ap.add_argument("--urls-file", help="File with one vLLM URL per line")
     ap.add_argument("--log-dir", help="Override spec.log_dir")
@@ -787,6 +803,10 @@ def main() -> int:
 
     spec = yaml.safe_load(Path(args.spec).read_text())
     runs = expand_spec(spec)
+    if args.only_agent:
+        runs = [run for run in runs if run["agent"] == args.only_agent]
+        if not runs:
+            ap.error(f"--only-agent {args.only_agent!r} does not match any matrix runs")
     urls = load_urls(args)
     if args.no_probe and not args.dry_run:
         sys.exit("--no-probe is allowed only with --dry-run")

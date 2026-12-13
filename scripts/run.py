@@ -63,6 +63,9 @@ signal.signal(signal.SIGUSR2, _dump_asyncio_tasks)
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+# Exit code telling run_matrix to grade the saved patch but retire the worker.
+EXIT_QUARANTINE = 4
+
 AVAILABLE_AGENTS = [
     "vanilla",
     "librarian", "librarian_caveman", "librarian_rag",
@@ -73,9 +76,11 @@ AVAILABLE_AGENTS = [
     "hyperagent_librarian_noscope", "hyperagent_librarian_nofresh",
     "hyperagent_exec_librarian",
     "boad", "boad_caveman", "boad_lastn",
-    "boad_librarian", "thrift", "boad_librarian_caveman", "boad_librarian_rag",
+    "boad_librarian", "thrift", "reprise", "boad_librarian_caveman", "boad_librarian_rag",
     "boad_librarian_nopersist", "boad_librarian_nopointer",
     "boad_librarian_noscope", "boad_librarian_nofresh",
+    "falcon_validation",
+    "falcon_graph",
 ]
 AVAILABLE_BENCHMARKS = ["swe_bench", "swe_bench_live"]
 
@@ -199,6 +204,15 @@ async def cmd_run(args):
     if result.agent_error:
         print(f"Error: {result.agent_error}")
     print("=" * 70)
+
+    quarantine = ((result.agent_raw_output or {}).get("falcon") or {}).get("quarantine") \
+        if isinstance(result.agent_raw_output, dict) else None
+    if quarantine:
+        # Spec 0004: unresolved execution or cleanup ends the episode. The
+        # candidate patch is preserved in the saved episode; the dispatcher
+        # must not assign this worker again until an operator reconciles it.
+        print(f"FALCON quarantine: {quarantine}")
+        return EXIT_QUARANTINE
 
     if phase in ("agent", "eval"):
         return 0

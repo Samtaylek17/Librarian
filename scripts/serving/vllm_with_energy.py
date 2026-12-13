@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import time
+import uuid
 
 import pynvml
 
@@ -30,6 +31,34 @@ def _init_nvml():
 
 _HANDLES: list = []
 _EXPERIMENT_INFO: dict = {}
+# Continuity identities (spec 0004, AC-9), fixed once per serving process.
+# Kept separate from the compatibility fingerprint.
+_IDENTITY: dict = {"serving_boot_id": None, "host_boot_id": None, "gpu_uuids": []}
+
+
+def _read_host_boot_id(path: str = "/proc/sys/kernel/random/boot_id") -> str | None:
+    try:
+        with open(path) as fh:
+            value = fh.read().strip()
+    except OSError:
+        return None
+    return value or None
+
+
+def _gpu_uuid(handle) -> str | None:
+    try:
+        value = pynvml.nvmlDeviceGetUUID(handle)
+    except pynvml.NVMLError:
+        return None
+    return value.decode() if isinstance(value, bytes) else value
+
+
+def _init_identity(handles: list) -> dict:
+    return {
+        "serving_boot_id": str(uuid.uuid4()),
+        "host_boot_id": _read_host_boot_id(),
+        "gpu_uuids": [_gpu_uuid(h) for h in handles],
+    }
 
 
 def _decode_nvml(value):
@@ -315,6 +344,9 @@ def _energy_snapshot() -> dict:
         "gpus_mJ": gpus_mJ,
         "gpus_power_W": gpus_power_W,
         "n_gpus": len(_HANDLES),
+        "serving_boot_id": _IDENTITY["serving_boot_id"],
+        "host_boot_id": _IDENTITY["host_boot_id"],
+        "gpu_uuids": list(_IDENTITY["gpu_uuids"]),
     }
 
 
@@ -404,8 +436,9 @@ def _install_energy_route():
 
 
 def main() -> None:
-    global _HANDLES, _EXPERIMENT_INFO
+    global _HANDLES, _EXPERIMENT_INFO, _IDENTITY
     _HANDLES = _init_nvml()
+    _IDENTITY = _init_identity(_HANDLES)
     print(f"[energy-probe] NVML initialized, {len(_HANDLES)} GPU(s) visible", flush=True)
 
     vllm_version = importlib.metadata.version("vllm")

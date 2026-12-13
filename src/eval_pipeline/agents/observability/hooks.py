@@ -17,7 +17,11 @@ from eval_pipeline.agents.runtime.turn import (
     Observation,
     Turn,
 )
-from eval_pipeline.agents.tools._state import _LAST_TOOL_EVENT_PAIR
+from eval_pipeline.agents.tools._state import (
+    REPRISE_PROMPT_SUFFIX,
+    REPRISE_TOOL_DECISION,
+    _LAST_TOOL_EVENT_PAIR,
+)
 
 
 SUCCESS_ATTEMPT_WINDOW: contextvars.ContextVar[dict | None] = (
@@ -411,6 +415,10 @@ class LLMCallLogHooks(_RunHooksBase):
             elif choice.action == "shorten" and choice.note:
                 turn.llm_input = append_note(turn.llm_input, choice.note)
             ACTIVE_CHOICE.set(None)
+        suffix = REPRISE_PROMPT_SUFFIX.get()
+        if suffix:
+            turn.llm_input = [*turn.llm_input, {"role": "user", "content": suffix}]
+            REPRISE_PROMPT_SUFFIX.set(None)
         self.call_log.record_turn(turn)
         self._current_turn = turn
         self._turn_index += 1
@@ -458,6 +466,10 @@ class LLMCallLogHooks(_RunHooksBase):
                 truncated=truncated,
             ),
             child_agent_id=last_child_agent_id(),
+            ledger_decision=(
+                REPRISE_TOOL_DECISION.get()
+                if tool_name in {"bash", "str_replace_editor"} else None
+            ),
         )
         if self._current_turn is not None:
             self._current_turn.observations.append(obs)

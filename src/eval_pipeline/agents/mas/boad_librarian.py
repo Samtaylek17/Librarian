@@ -88,6 +88,7 @@ class BOADLibrarianConfig:
     caveman_level: str | None = None
     last_n_observations: int | dict[str, int] | None = None
     thrift: bool = False
+    execution_ledger: bool = False
 
 
 # ── II. SUB-AGENTS ───────────────────────────────────────────────────────
@@ -128,6 +129,35 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
     LIBRARIAN_ID = "librarian"
     SUBAGENTS = SUBAGENTS
 
+    # Extension hooks for runners that add episode tools (FALCON, spec 0004).
+    # Defaults are no-ops, so this runner's prompts and tools are unchanged.
+    async def _prepare_episode(self, work_dir, runtime, mr) -> None:
+        return None
+
+    def _register_role_tools(self, role: str, tools: list) -> None:
+        return None
+
+    def _orchestrator_extra_tools(self, work_dir, runtime) -> list:
+        return []
+
+    def _orchestrator_system_suffix(self, work_dir) -> str:
+        return ""
+
+    def _issue_analyzer_extra_tools(self, work_dir, runtime) -> list:
+        return []
+
+    def _issue_analyzer_system_suffix(self, work_dir) -> str:
+        return ""
+
+    def _bind_diagnostic_analyzer(self, *, mr, model, work_dir, instruction, caveman, runtime) -> None:
+        """No-op hook: FALCON builds its diagnostic issue analyzer here."""
+
+    def _configure_orchestrator(self, orchestrator) -> None:
+        return None
+
+    async def _finish_episode(self) -> None:
+        return None
+
     def _maybe_thrift(self, model, mr):
         if not getattr(self, "thrift", False):
             return model
@@ -140,6 +170,18 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
         mr = await init_mas_runtime(self, label=self.label)
         _cav = self.caveman_fn()
         self.note_last_n()
+        await self._prepare_episode(work_dir, runtime, mr)
+        ledger = None
+        if self.execution_ledger:
+            from eval_pipeline.agents.runtime.reprise import EpisodeLedger, RepriseModel
+
+            ledger = EpisodeLedger(self, work_dir)
+
+        def model_for(role):
+            model = self._maybe_thrift(
+                maybe_wrap_last_n(mr.llm_model, self.last_n_observations, role), mr,
+            )
+            return RepriseModel(model, ledger, role) if ledger else model
 
         # Leave-one-out ablation selection. ``None`` picks the exact default
         # strings, so the non-ablated path is byte-identical to L2.
@@ -181,10 +223,7 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
 
         # issue_analyzer (edit-capable ephemeral sub)
         ia_spec = SUBAGENTS["issue_analyzer"]
-        ia_llm = self._maybe_thrift(
-            maybe_wrap_last_n(mr.llm_model, self.last_n_observations, "issue_analyzer"),
-            mr,
-        )
+        ia_llm = model_for("issue_analyzer")
         ia_agent, ia_tools = self.base_agent_builder(
             docker=self.docker, work_dir=work_dir, llm_model=ia_llm,
             agent_name=ia_spec.name,
@@ -192,11 +231,17 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
                 role="issue analysis",
                 main_task="analyze issue descriptions and extract key information",
                 problem_statement=instruction,
-            )),
-            extra_tools=[submit_subagent], stop_at_tool_names=ia_spec.stop_at,
+            ) + self._issue_analyzer_system_suffix(work_dir)),
+            extra_tools=[
+                submit_subagent, *self._issue_analyzer_extra_tools(work_dir, runtime),
+            ],
+            stop_at_tool_names=ia_spec.stop_at,
             max_observation_length=runtime.max_observation_length,
             bash_timeout=runtime.bash_timeout, base_tools=ia_spec.base_tools,
         )
+        if ledger:
+            ledger.wrap_tools(ia_tools, "issue_analyzer")
+        self._register_role_tools("issue_analyzer", ia_tools)
         _wrap_tools_for_boad_template(ia_tools, fn_call_rules=False)
         ia_delegate = make_ephemeral_delegate(
             mr=mr, executor=executor, agent=ia_agent, agent_role="issue_analyzer",
@@ -204,13 +249,14 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
             format_input=lambda c: _ISSUE_ANALYZER_INSTANCE.format(context=c),
             text_only_policy=NudgePolicy(max_retries=2),
         )
+        self._bind_diagnostic_analyzer(
+            mr=mr, model=ia_llm, work_dir=work_dir, instruction=instruction,
+            caveman=_cav, runtime=runtime,
+        )
 
         # librarian (persistent by default; ephemeral under "persistence")
         lib_spec = SUBAGENTS["librarian"]
-        lib_llm = self._maybe_thrift(
-            maybe_wrap_last_n(mr.llm_model, self.last_n_observations, "librarian"),
-            mr,
-        )
+        lib_llm = model_for("librarian")
         lib_bash = make_view_only_bash(
             self.docker, work_dir,
             max_observation_length=runtime.max_observation_length,
@@ -228,6 +274,9 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
             max_observation_length=runtime.max_observation_length,
             bash_timeout=runtime.bash_timeout, base_tools=[],
         )
+        if ledger:
+            ledger.wrap_tools(lib_tools, "librarian")
+        self._register_role_tools("librarian", lib_tools)
         _wrap_tools_for_boad_template(lib_tools, fn_call_rules=False)
         if ablation == "persistence":
             shared_librarian = None
@@ -261,21 +310,25 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
 
         # orchestrator (top-level)
         orch_spec = SUBAGENTS["orchestrator"]
-        orch_llm = self._maybe_thrift(
-            maybe_wrap_last_n(mr.llm_model, self.last_n_observations, "orchestrator"),
-            mr,
-        )
+        orch_llm = model_for("orchestrator")
         orchestrator, orch_tools = self.base_agent_builder(
             docker=self.docker, work_dir=work_dir, llm_model=orch_llm,
             agent_name=orch_spec.name,
             system_prompt=_cav(orch_spec.system_prompt.format(
                 subagents_overview=_subagents_overview(lib_docstring),
-            )),
-            extra_tools=[issue_analyzer, librarian],
+            ) + self._orchestrator_system_suffix(work_dir)),
+            extra_tools=[
+                issue_analyzer, librarian,
+                *self._orchestrator_extra_tools(work_dir, runtime),
+            ],
             stop_at_tool_names=orch_spec.stop_at,
             max_observation_length=runtime.max_observation_length,
             bash_timeout=runtime.bash_timeout,
         )
+        if ledger:
+            ledger.wrap_tools(orch_tools, "orchestrator")
+        self._register_role_tools("orchestrator", orch_tools)
+        self._configure_orchestrator(orchestrator)
         _wrap_tools_for_boad_template(orch_tools, fn_call_rules=True)
 
         first_user_msg = orch_spec.invoke_template.format(
@@ -298,6 +351,7 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
                 max_nudges=runtime.max_nudges,
             ))
         finally:
+            await self._finish_episode()
             # Ephemeral librarian ("persistence" ablation) has nothing to close.
             cleanup = getattr(shared_librarian, "close", None) if shared_librarian else None
             if callable(cleanup):

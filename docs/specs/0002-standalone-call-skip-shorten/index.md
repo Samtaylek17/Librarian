@@ -1,7 +1,9 @@
 # 0002. Standalone call, skip, or shorten
 
+The follow up energy experiment is [Reprise](../0003-reprise.md). The historical Thrift result and raw archive provenance are in the [research record](../../research/thrift-500.md).
+
 **Date**: 2026-11-26
-**Status**: Accepted (revised 2026-11-27: the submit precondition on skip was removed, see AC-8; the shorten cap is 512, see the Revision notes; revised 2026-11-29: the 500 task run missed the resolve-rate bar, see the Revision notes)
+**Status**: Superseded by [0003](../0003-reprise.md) for future energy experiments
 
 **Revision 2026-11-27**: A skip needs no successful `submit`. `submit` ends the episode, so no wake ever followed it and `done_skip` could never fire. A `done` regime now skips while the skip count is under 2. The `patch_submitted` flag and the `done_before_submit` rule are removed.
 

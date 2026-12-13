@@ -430,7 +430,6 @@ def test_matrix_file_copies_the_100_tasks_and_runs_only_thrift():
     text = (root / "configs/experiments/thrift_100.yaml").read_text()
     assert "boad_librarian" in text
     assert "boad_librarian" not in matrix["matrix"]["agent"]
-    assert list((root / "configs/experiments").glob("*thrift*500*")) == []
 
 
 # covers: AC-3

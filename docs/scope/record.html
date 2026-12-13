@@ -133,7 +133,8 @@
 <body>
 <main>
   <h1>Spending less electricity on the same bug fixes</h1>
-  <p class="lede">This project runs coding agents on real GitHub bugs and writes down two things: whether the fix worked, and how much electricity the GPU used to produce it. This page is the record of a new agent, which we named Thrift. The full run is finished, and this arm stops here.</p>
+  <p class="lede">This project runs coding agents on real GitHub bugs and writes down two things: whether the fix worked, and how much electricity the GPU used to produce it. Thrift’s full run is finished. The follow-up, Reprise, has now finished its 100-bug pilot and diagnosis. Neither arm advances on its current result.</p>
+  <p class="caption">Updated 1 December 2026 · <a href="#reprise">Latest pilot results</a> · <a href="#diagnosis">Reprise diagnosis</a> · <a href="#next">Current next step</a>. The figures immediately below are Thrift’s historical 500-bug result.</p>
 
   <div class="stats">
     <div>
@@ -162,7 +163,7 @@
   <section>
     <h2>What these agents are doing</h2>
     <p>SWE-bench Verified is a set of 500 real bugs from open-source Python projects. For each bug the agent is shown the issue and a copy of the repository. It may read files, edit them, and run tests. When it is finished it submits a patch. A separate grader then runs tests the agent never saw. If those tests pass, the bug counts as fixed. We call one attempt at one bug an episode.</p>
-    <p>The model behind every agent here is the same: Qwen3.6-35B-A3B, a language model served on one NVIDIA H200 GPU at a time. The model is not trained for this project. We only change how the agent decides to call it.</p>
+    <p>The model behind every agent here is the same: Qwen3.6-35B-A3B, a language model served on one NVIDIA H200 GPU at a time. The model is not trained for this project. We change the agents’ prompts, memory, and rules for model calls and tool execution.</p>
     <p>Electricity is measured on that GPU while the model is answering, then we subtract what the card would have drawn sitting idle. The unit is the joule. A kilojoule (kJ) is a thousand joules. Writing new text is the expensive part. On the measurements in the Librarian paper, one word the model writes costs about as much as thirty words it has to read for the first time, and about as much as seven hundred words it rereads from a cache. So a method that makes the model write less, or call it less often, is the kind of saving this project is after. Shortening the prompt by throwing away text the GPU has already cached can cost more, not less.</p>
   </section>
 
@@ -254,7 +255,7 @@
 
   <section>
     <h2>The older methods, and where we ported them from</h2>
-    <p>Before Thrift, this repository already compared eleven ways of arranging the same model. We did not change those eleven. They are the published background. Thrift is a twelfth name, compared against one of them: BOAD with a Librarian.</p>
+    <p>Before Thrift, this repository already compared eleven ways of arranging the same model. We did not change those eleven. They are the published background. Thrift adds its own name, and Reprise adds another. Both are compared against BOAD with a Librarian.</p>
     <p>Two of the eleven are whole systems we ported. Two more are small habits we laid on top of those systems. Librarian itself is the method this repository was written to study. The combinations are what you get by crossing them. Eleven names, not eleven unrelated inventions.</p>
     <table>
       <thead>
@@ -545,7 +546,7 @@
   </section>
 
   <section>
-    <h2>Where this stops</h2>
+    <h2>Where Thrift stops</h2>
     <p>The progress score and Thrift itself are built. The 100-bug check and the 500-bug run are both finished. The fix rate fell on the full set, and the electricity fell with it. This arm stops on that result.</p>
     <ul class="plain">
       <li><strong>The 500-bug run is the measurement.</strong> Same Thrift rules, same 500 bugs as the table above, logs in <code>logs/thrift_500</code>. It showed the four-bug gap on the sample was the start of a real gap, not a wobble.</li>
@@ -553,6 +554,60 @@
       <li><strong>The other teams stay as they were.</strong> Turning the same decision on for HyperAgent, or for the terse and last-five variants, would be new names. Those names needed the fix rate to hold as well. The original eleven do not move.</li>
     </ul>
     <p>A learned “how much progress did we make” model, and pruning inside the model’s own forward pass, stay set aside. This experiment was one model and a rule in front of it.</p>
+  </section>
+
+  <section id="reprise">
+    <h2>The follow-up: Reprise on 100 bugs</h2>
+    <p>Reprise starts from BOAD + Caveman + Librarian. It keeps the normal output budget and adds an episode ledger: a record of recent successful tool results. An eligible identical request can reuse its result once within the same role and workspace generation. A write, an unknown command, or an actual test execution clears the existing entries across roles. A short summary of recent results is appended to the prompt, keeping the earlier input intact.</p>
+    <p>The idea is to avoid repeating work while keeping enough information to finish the patch. Reusing a tool result still requires the model call that requested it, so a replay does not directly save a model call. Any GPU saving has to appear in the measured episode.</p>
+    <table>
+      <thead>
+        <tr><th>Method, same 100 bugs</th><th class="num">Fixed</th><th class="num">Output tokens</th><th class="num">Electricity</th><th class="num">Model calls</th><th class="num">Agent aborts</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>BOAD + Librarian</td><td class="num">68</td><td class="num">26.8K</td><td class="num">20.8 kJ</td><td class="num">116</td><td class="num">2</td></tr>
+        <tr class="mark"><td>Reprise</td><td class="num">71</td><td class="num">25.3K</td><td class="num">19.6 kJ</td><td class="num">97</td><td class="num">2</td></tr>
+        <tr><td>BOAD + Caveman + Librarian</td><td class="num">71</td><td class="num">21.5K</td><td class="num">16.4 kJ</td><td class="num">101</td><td class="num">1</td></tr>
+      </tbody>
+    </table>
+    <p class="caption">Output tokens, clean GPU energy, and model calls are averages per bug; fixes and aborts are totals. Controls are historical H200 episodes, with matching base settings and serving fingerprints checked by the analyzer. Eight Caveman patches were reevaluated after evaluation infrastructure failures: five passed and three failed. Their original inference measurements were retained. All 100 pairs are now valid; no tasks are excluded.</p>
+    <p>The gate was set before the comparison: fix at least as many bugs as BOAD + Librarian, save at least 10% in mean clean GPU energy, and have a paired 95% interval for savings entirely above zero.</p>
+    <table>
+      <thead>
+        <tr><th>Against BOAD + Librarian</th><th class="num">Mean energy saving</th><th class="num">Paired 95% interval</th><th>Pilot gate</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Reprise</td><td class="num">5.8%</td><td class="num">−11.7% to 22.5%</td><td>Missed</td></tr>
+        <tr><td>Caveman + Librarian</td><td class="num">21.1%</td><td class="num">6.4% to 35.0%</td><td>Passed</td></tr>
+      </tbody>
+    </table>
+    <p>Each candidate fixed eight bugs that BOAD + Librarian missed and missed five that it fixed (exact McNemar p = 0.581). That meets the resolve-count rule on this slice; it does not establish a statistically significant improvement in fix rate. Reprise and Caveman also solved different bugs: seven were unique to each, despite the equal totals.</p>
+    <div class="callout warn">
+      <h3>Reprise does not advance to 500 bugs</h3>
+      <p>Its average energy saving was below 10%, and the interval includes an energy increase. Caveman alone cleared the pilot gate, but that is a 100-bug result. The historical 500-bug table above remains a separate measurement.</p>
+    </div>
+    <p class="caption">Sources: <a href="../research/reprise-100.md">complete pilot report</a>, <a href="../research/reprise-100-gate.json">machine-readable gate</a>, and <a href="../specs/0003-reprise.md">Reprise design</a>.</p>
+  </section>
+
+  <section id="diagnosis">
+    <h2>Why the ledger did not pay for itself</h2>
+    <p>Against Caveman + Librarian, Reprise used 19.4% more energy, with a paired 95% interval of 2.7% to 39.3%. It made 3.5% fewer model calls but wrote 18.0% more output tokens and processed 43.8% more uncached input. The cached share of input fell from 95.88% to 93.61%. Fewer calls did not mean less GPU work.</p>
+    <p>Across 9,144 wrapped tool decisions, the ledger replayed only ten results, on six bugs: eight editor views and two shell reads. That is 0.11% of decisions. Another 7,357 decisions bypassed the ledger and cleared its entries. Common commands such as <code>cd /testbed &amp;&amp; ...</code>, <code>grep</code>, and <code>find</code> fell outside the narrow eligibility rules. No decision exercised the recognized test-execution path.</p>
+    <p>The issue-report helper accounted for 56.2% of the net extra energy. Bugs both methods solved accounted for 80.7%. The extra spending mostly occurred on bugs that Caveman already fixed, rather than buying additional successes.</p>
+    <p>Summaries appeared in 1,728 model prompts, about 17.8% of calls. The logs show more writing and less input-cache reuse, but they do not show that summaries caused either change. Replay and summaries were enabled together, and the trajectories differed. This comparison cannot assign a separate cost or benefit to either component.</p>
+    <p class="caption">Source: <a href="../research/reprise-diagnosis.md">paired diagnosis</a>, with <a href="../research/reprise-diagnosis.json">per-role measurements, paired task differences, and replay references</a>. The diagnosis reused existing episodes and changed no agent behavior.</p>
+  </section>
+
+  <section id="next">
+    <h2>What happens next</h2>
+    <p>The proposed diagnostic is a separately named arm using the same ledger with summaries disabled. A summary-only arm would complete the component comparison. Start with the largest overhead cases to inspect behavior, then use the full fixed 100-bug slice before claiming an energy or fix-rate result. Selected cases cannot pass the formal gate.</p>
+    <ul class="plain">
+      <li><strong>Reprise stays at the pilot stage.</strong> Keep the failed energy result and the existing H200 controls.</li>
+      <li><strong>No new Caveman matrix is queued.</strong> A fresh 500-bug comparison is prepared as an optional protocol, but the current diagnosis needs no additional run.</li>
+      <li><strong>Broader replay rules need their own design.</strong> Working-directory changes, pipelines, writes, and test freshness need explicit handling before more commands can safely reuse results. Keep that change separate from the summary experiment.</li>
+      <li><strong>Thrift’s follow-ups remain deferred.</strong> The per-call joule budget and combination keys still depend on holding the fix rate. The eleven published method names keep their existing behavior.</li>
+    </ul>
+    <p class="caption">Sources: <a href="../research/reprise-diagnosis.md">proposed component experiments</a>, <a href="../research/caveman-500.md">optional Caveman run protocol</a>, and <a href="../research/thrift-500.md">preserved Thrift result and archives</a>.</p>
   </section>
 </main>
 </body>

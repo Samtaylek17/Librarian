@@ -1,47 +1,110 @@
 {
-  "version": 2,
   "skills": {
+    "architect": {
+      "commit": "43b69e44c9ca905fe3a3418ccdf4102255e20d40",
+      "computedHash": "1daa4e312fd487288aad638031e3a7ca9508adfa15f5cb38f38de2914e4f04fb",
+      "skillPath": "skills/architect/SKILL.md",
+      "source": "jsmastery-pro/skills",
+      "sourceType": "github"
+    },
+    "audit": {
+      "commit": "43b69e44c9ca905fe3a3418ccdf4102255e20d40",
+      "computedHash": "2547dd1bb22e60048398153aceeb43f7fce3d8251c2d9627982c5cc4d887bb6a",
+      "skillPath": "skills/audit/SKILL.md",
+      "source": "jsmastery-pro/skills",
+      "sourceType": "github"
+    },
+    "check": {
+      "commit": "43b69e44c9ca905fe3a3418ccdf4102255e20d40",
+      "computedHash": "1ae945920ec8869c36e58bb73e4c44da8f5bdc7bc5b9dec6d035215f4ccda3d3",
+      "skillPath": "skills/check/SKILL.md",
+      "source": "jsmastery-pro/skills",
+      "sourceType": "github"
+    },
+    "debug": {
+      "commit": "43b69e44c9ca905fe3a3418ccdf4102255e20d40",
+      "computedHash": "5a2c9cbcdec4647974882c46ab9d9efecc6d8ea4e3f32393632be8c1290ca904",
+      "skillPath": "skills/debug/SKILL.md",
+      "source": "jsmastery-pro/skills",
+      "sourceType": "github"
+    },
+    "develop": {
+      "commit": "43b69e44c9ca905fe3a3418ccdf4102255e20d40",
+      "computedHash": "3bf42d7f47d79a6a4c1fd9faab0a16d37e0b4e616d00de4f611db61063d40cd6",
+      "skillPath": "skills/develop/SKILL.md",
+      "source": "jsmastery-pro/skills",
+      "sourceType": "github"
+    },
     "docker-build-strategies": {
-      "source": "docker/skills",
       "commit": "fbcef37a595f1e0cc992524e31360b25f936706f",
-      "sourceType": "github",
+      "computedHash": "a9cc5c3839d60ec8e7ca390292e1d4784bc69cf962413cb17364e7b5a46783e1",
       "skillPath": "skills/docker-build-strategies/SKILL.md",
-      "computedHash": "a9cc5c3839d60ec8e7ca390292e1d4784bc69cf962413cb17364e7b5a46783e1"
+      "source": "docker/skills",
+      "sourceType": "github"
+    },
+    "document": {
+      "commit": "43b69e44c9ca905fe3a3418ccdf4102255e20d40",
+      "computedHash": "2d4ab42a4ffe7cc64c340fefdbcaa2ce2a84110d9885c0c99b70a696024710d0",
+      "skillPath": "skills/document/SKILL.md",
+      "source": "jsmastery-pro/skills",
+      "sourceType": "github"
     },
     "httpx": {
-      "source": "CodeAtCode/oss-ai-skills",
       "commit": "31df1698ca07798349fa9dfb744b80ed418a4b1c",
-      "sourceType": "github",
+      "computedHash": "2268bf139ccdf7c47df898a86c7e1de5e8ce00f06777ceb173ea690ee8b53200",
       "skillPath": "frameworks/httpx/SKILL.md",
-      "computedHash": "2268bf139ccdf7c47df898a86c7e1de5e8ce00f06777ceb173ea690ee8b53200"
+      "source": "CodeAtCode/oss-ai-skills",
+      "sourceType": "github"
     },
     "openai-agents-sdk": {
-      "source": "laguagu/claude-code-nextjs-skills",
       "commit": "e7bedc697c5122efd9a6f4b94201b4220e46dab1",
-      "sourceType": "github",
+      "computedHash": "aa665f54b05a55ca8987d926d1d0ffc9a5bc84b50f2aeee1b67b039769168921",
       "skillPath": "skills/openai-agents-sdk/SKILL.md",
-      "computedHash": "aa665f54b05a55ca8987d926d1d0ffc9a5bc84b50f2aeee1b67b039769168921"
+      "source": "laguagu/claude-code-nextjs-skills",
+      "sourceType": "github"
     },
     "openhands-sdk": {
-      "source": "OpenHands/extensions",
       "commit": "87bd17d7fdcfc25917a38dc055ea0d4837effd55",
-      "sourceType": "github",
+      "computedHash": "a765824ae39819c75f354666ff8bee672e5abdb6d2be78255bc86eaaca5828f1",
       "skillPath": "skills/openhands-sdk/SKILL.md",
-      "computedHash": "a765824ae39819c75f354666ff8bee672e5abdb6d2be78255bc86eaaca5828f1"
+      "source": "OpenHands/extensions",
+      "sourceType": "github"
     },
     "pytest-asyncio-patterns": {
-      "source": "testland/qa",
       "commit": "3f673f054ac06bb623d8710123801109205d4a77",
-      "sourceType": "github",
+      "computedHash": "1a0a8d6d5ba9c8f308a5bb9d2fb29b48e0d5a4ee3aedf0301ee760008f1fa01c",
       "skillPath": "plugins/qa-unit-tests-python/skills/pytest-asyncio-patterns/SKILL.md",
-      "computedHash": "1a0a8d6d5ba9c8f308a5bb9d2fb29b48e0d5a4ee3aedf0301ee760008f1fa01c"
+      "source": "testland/qa",
+      "sourceType": "github"
+    },
+    "scope": {
+      "commit": "43b69e44c9ca905fe3a3418ccdf4102255e20d40",
+      "computedHash": "384dbf12c45824c6a4f676b954ce2fd9b9746fa714f781a25c567ef32400298e",
+      "skillPath": "skills/scope/SKILL.md",
+      "source": "jsmastery-pro/skills",
+      "sourceType": "github"
+    },
+    "sync": {
+      "commit": "43b69e44c9ca905fe3a3418ccdf4102255e20d40",
+      "computedHash": "5a88ad828e9845a79162c7b7c05222ac530dd1ca862a4a4e16092a40bdb4f59c",
+      "skillPath": "skills/sync/SKILL.md",
+      "source": "jsmastery-pro/skills",
+      "sourceType": "github"
+    },
+    "test": {
+      "commit": "43b69e44c9ca905fe3a3418ccdf4102255e20d40",
+      "computedHash": "45c9c47797331cac473fc8d03ad4d1098ddba1f00fb81c43af9379378b2c75c1",
+      "skillPath": "skills/test/SKILL.md",
+      "source": "jsmastery-pro/skills",
+      "sourceType": "github"
     },
     "vllm-deploy-docker": {
-      "source": "vllm-project/vllm-skills",
       "commit": "c99623410c1531148ff9b39fe1dcb27efbf4bf23",
-      "sourceType": "github",
+      "computedHash": "0c0f93d034a53272d2fcce5d6082a2ca5b682967090e145d35e353e45b2c4512",
       "skillPath": "plugins/vllm-skills/skills/vllm-deploy-docker/SKILL.md",
-      "computedHash": "0c0f93d034a53272d2fcce5d6082a2ca5b682967090e145d35e353e45b2c4512"
+      "source": "vllm-project/vllm-skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

@@ -59,6 +59,9 @@ _REGISTRY_KEYS = {
     "boad_librarian_noscope",
     "boad_librarian_nofresh",
     "thrift",
+    "reprise",
+    "falcon_validation",
+    "falcon_graph",
 }
 
 _SPAN = ("/testbed/pkg/mod.py", 10, 20)

@@ -68,6 +68,27 @@ class AgentRunner(ABC):
             bash_timeout=getattr(self, "bash_timeout", 1800),
         )
 
+    def _extra_raw_output(self) -> dict[str, Any]:
+        """Hook: additive, method-specific episode metadata."""
+        return {}
+
+    async def _close_episode_window(self) -> dict[str, Any] | None:
+        """End the passive full-episode GPU window opened by the MAS
+        runtime, if any (spec 0004, AC-9)."""
+        start = getattr(self, "_episode_window_start", None)
+        if start is None:
+            return None
+        from eval_pipeline.agents.observability.episode_window import (
+            evaluate_window, take_quiescent_snapshot,
+        )
+
+        self._episode_window_start = None
+        energy_url = start.get("url")
+        end = await take_quiescent_snapshot(energy_url)
+        return evaluate_window(
+            start, end, extra_invalid=list(getattr(self, "_episode_window_invalid", []) or []),
+        )
+
     async def run(
         self,
         container_name: str,
@@ -109,6 +130,7 @@ class AgentRunner(ABC):
             await self.docker.get_patch() if self.docker is not None else None
         )
         duration = time.monotonic() - start
+        window = await self._close_episode_window()
         if self.call_log is not None:
             llm_calls = self.call_log.to_dicts()
             totals = self.call_log.total()
@@ -121,6 +143,11 @@ class AgentRunner(ABC):
         # doubled the saved episode size (the trajectory is ~50% of the
         # file). ``agent_raw_output`` keeps only the small aggregates.
         raw_output: dict = {"totals": totals}
+        if window is not None:
+            raw_output["episode_energy_window"] = window
+        extra = self._extra_raw_output()
+        if extra:
+            raw_output.update(extra)
         pool = getattr(self, "_librarian_pool", None)
         if pool is not None:
             try:

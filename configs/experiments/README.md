@@ -60,3 +60,15 @@ librarian_ablation_smoke.yaml
 `logs/<title>/` holds the raw episode JSON each matrix produces; the analysis
 scripts in `analysis/` read those logs. See the top-level `README.md` for the
 end-to-end reproduction flow.
+
+## Optional Caveman follow up
+
+This matrix is prepared but not queued. The current Reprise diagnosis reuses
+the existing H200 controls; it does not require another Caveman matrix.
+
+`caveman_500.yaml` runs fresh `boad_librarian` and
+`boad_librarian_caveman` episodes on the same 500 Verified tasks, seed 0,
+with the Gemma 4 26B A4B model and base settings from `reprise_500.yaml`.
+It contains 1,000 episodes. Use `--reset-prefix-cache` for formal dispatch.
+See [the run protocol](../../docs/research/caveman-500.md) for launch,
+source freeze, and the paired analysis command.

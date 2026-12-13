@@ -136,7 +136,7 @@ class LLMCallLog:
         try:
             lines = []
             for t in self.turns:
-                d = asdict(t)
+                d = self._serialize_turn(t)
                 li = d.get("llm_input")
                 if isinstance(li, list) and li:
                     d["llm_input"] = (
@@ -152,8 +152,16 @@ class LLMCallLog:
         except Exception:
             pass
 
+    @staticmethod
+    def _serialize_turn(turn: Turn) -> dict[str, Any]:
+        data = asdict(turn)
+        for observation in data["observations"]:
+            if observation["ledger_decision"] is None:
+                del observation["ledger_decision"]
+        return data
+
     def to_dicts(self) -> list[dict[str, Any]]:
-        return [asdict(t) for t in self.turns]
+        return [self._serialize_turn(t) for t in self.turns]
 
     def total(self) -> dict[str, int]:
         return {

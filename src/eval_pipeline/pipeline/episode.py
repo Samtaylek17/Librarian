@@ -497,6 +497,9 @@ class EpisodeRunner:
         executor = StandardExecution(total_timeout=float(runtime.run_timeout))
         start = time.monotonic()
         error: str | None = None
+        if hasattr(self.agent, "_run_started"):
+            # FALCON's episode deadline counts from here (spec 0004).
+            self.agent._run_started = start
 
         try:
             await self.agent.run_with_executor(
@@ -525,6 +528,10 @@ class EpisodeRunner:
             else None
         )
         duration = time.monotonic() - start
+        # Mirrors AgentRunner.run: close the passive full-episode GPU window
+        # after patch collection (spec 0004, AC-9).
+        close_window = getattr(self.agent, "_close_episode_window", None)
+        window = await close_window() if close_window else None
         cl = getattr(self.agent, "call_log", None)
         if cl is not None:
             llm_calls = cl.to_dicts()
@@ -540,6 +547,11 @@ class EpisodeRunner:
                 raw_output["pool_stats"] = pool.stats()
             except Exception:
                 pass
+        if window is not None:
+            raw_output["episode_energy_window"] = window
+        extra = getattr(self.agent, "_extra_raw_output", None)
+        if extra:
+            raw_output.update(extra() or {})
         return AgentResult(
             patch=patch or None,
             raw_output=raw_output,

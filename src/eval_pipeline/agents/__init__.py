@@ -11,6 +11,7 @@ from eval_pipeline.agents.mas import (
     LibrarianMASRunner,
 )
 from eval_pipeline.agents.mas.boad_librarian_rag import BOADLibrarianRAGMASRunner
+from eval_pipeline.agents.mas.falcon import FalconMASRunner
 from eval_pipeline.agents.mas.librarian_ablations import (
     BOADLibrarianNoFreshRunner,
     BOADLibrarianNoPersistRunner,
@@ -137,6 +138,33 @@ def _make_boad_librarian_caveman(**kwargs: Any) -> BOADLibrarianMASRunner:
     )
 
 
+def _make_reprise(**kwargs: Any) -> BOADLibrarianMASRunner:
+    kwargs.update(execution_ledger=True, caveman_level="full", thrift=False)
+    return _make_boad_librarian_caveman(**kwargs)
+
+
+def _make_falcon(mode: str, key: str, **kwargs: Any) -> FalconMASRunner:
+    """FALCON arms (spec 0004): Caveman forced on, ledger and Thrift off,
+    and the registry key fixes ``falcon_mode``."""
+    passed = kwargs.setdefault("falcon_mode", mode)
+    if passed != mode:
+        raise ValueError(f"{key} forces falcon_mode={mode!r}; got {passed!r}")
+    kwargs.update(caveman_level="full", thrift=False, execution_ledger=False)
+    return FalconMASRunner(
+        base_agent_builder=build_openhands_agent,
+        base_name="oh_caveman", **kwargs,
+    )
+
+
+def _make_falcon_validation(**kwargs: Any) -> FalconMASRunner:
+    return _make_falcon("validation", "falcon_validation", **kwargs)
+
+
+def _make_falcon_graph(**kwargs: Any) -> FalconMASRunner:
+    """Executable graph with fixed probe order (development execution arm)."""
+    return _make_falcon("fixed", "falcon_graph", **kwargs)
+
+
 def _make_librarian(**kwargs: Any) -> LibrarianMASRunner:
     return LibrarianMASRunner(
         base_agent_builder=build_openhands_agent,
@@ -254,7 +282,10 @@ AGENT_REGISTRY: dict[str, Callable | type] = {
     "boad_lastn": _make_boad_lastn,
     "boad_librarian": _make_boad_librarian,
     "thrift": _make_thrift,
+    "reprise": _make_reprise,
     "boad_librarian_caveman": _make_boad_librarian_caveman,
+    "falcon_validation": _make_falcon_validation,
+    "falcon_graph": _make_falcon_graph,
     "boad_librarian_rag": _make_boad_librarian_rag,
     "boad_librarian_nopersist": _make_boad_librarian_nopersist,
     "boad_librarian_nopointer": _make_boad_librarian_nopointer,

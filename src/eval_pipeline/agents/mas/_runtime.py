@@ -22,6 +22,7 @@ from typing import Any
 
 from eval_pipeline.agents.llm import _ConfiguredModel
 from eval_pipeline.agents.observability import LLMCallLog, setup_energy_telemetry
+from eval_pipeline.agents.observability.episode_window import take_quiescent_snapshot
 from eval_pipeline.agents.runtime import AgentRegistry
 
 logger = logging.getLogger(__name__)
@@ -123,6 +124,10 @@ async def init_mas_runtime(runner: Any, *, label: str) -> MASRuntime:
     registry = AgentRegistry()
     runner.call_log = call_log
     runner._registry = registry
+    # Passive full-episode GPU window start (spec 0004, AC-9): after common
+    # bootstrap and idle sampling, before any method-specific work.
+    if getattr(runner, "_episode_window_start", None) is None:
+        runner._episode_window_start = await take_quiescent_snapshot(energy_url)
     return MASRuntime(
         model=runner.model,
         call_log=call_log,

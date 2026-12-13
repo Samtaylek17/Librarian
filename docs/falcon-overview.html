@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FALCON overview</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --fg: #1f2328; --muted: #5d6470; --line: #d5d2ca;
+    --card: #ffffff; --accent: #2f6fbf; --warn: #b5651d; --ok: #2e7d4f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181c; --fg: #e6e6e3; --muted: #9aa0a8; --line: #3a3e45;
+      --card: #1f2227; --accent: #6ea8f0; --warn: #e0a05e; --ok: #6cc391;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 24px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 36px 0 10px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  p { margin: 0 0 12px; max-width: 75ch; }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+         background: color-mix(in srgb, var(--line) 40%, transparent);
+         padding: 1px 5px; border-radius: 4px; }
+  .canvas-wrap { background: var(--card); border: 1px solid var(--line);
+                 border-radius: 10px; padding: 12px; }
+  canvas { display: block; width: 100%; }
+  table { border-collapse: collapse; width: 100%; background: var(--card);
+          border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line);
+           vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  ol, ul { margin: 0 0 12px; padding-left: 22px; max-width: 80ch; }
+  li { margin-bottom: 6px; }
+  a { color: var(--accent); }
+  .src { color: var(--muted); font-size: 13px; margin-top: 32px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>FALCON: executable diagnosis</h1>
+  <p class="sub">Spec 0004 (with child specs 0005 and 0006) &middot; Status: in progress &middot; Updated 2026-12-10</p>
+
+  <p>FALCON runs small diagnostic experiments after a repair attempt fails validation. The goal is lower GPU
+  energy without a loss in repair accuracy. After a failed fix, the issue analyzer writes down competing
+  explanations and a bounded graph of probes that tell them apart. The runtime runs the probes and follows
+  each observed outcome through the graph, with <strong>no model calls between probes</strong>. The
+  repairing agent gets the measured evidence and stays in control of the patch.</p>
+
+  <h2>Episode flow</h2>
+  <div class="canvas-wrap"><canvas id="flow" aria-label="FALCON episode flow diagram" role="img"></canvas></div>
+
+  <h2>Steps</h2>
+  <ol>
+    <li><strong>Validation tool.</strong> The orchestrator and the ordinary issue analyzer can call
+      <code>validate_patch(command, kind, setup_command, failure_marker)</code>. It snapshots the candidate and runs
+      the check in a disposable sibling container, so its writes never enter the patch. Adapters:
+      <code>pytest</code>, <code>unittest</code>, <code>reproduction</code> (needs a declared failure marker).</li>
+    <li><strong>Trigger.</strong> Only a completed, adapter-recognized failed validation after a source change starts
+      a round. At most two rounds per episode, each on a different source fingerprint. Timeouts, setup errors,
+      unknown results and re-validating the same source never trigger.</li>
+    <li><strong>Diagnosis.</strong> The issue analyzer, in a diagnostic mode without <code>validate_patch</code>,
+      emits a graph: hypotheses, the outcome each predicts per probe, dependencies, branches and an explicit unknown
+      outcome. It must pass deterministic structural validation. Probes that can't print
+      <code>FALCON_OBSERVATION=</code> are dropped (spec 0006).</li>
+    <li><strong>Probe execution.</strong> Each probe runs in its own disposable container from the snapshot. The
+      default policy picks the probe with the best hypothesis separation per estimated execution second, and
+      stops when no probe separates them.</li>
+    <li><strong>Back to repair.</strong> Bad graphs, ambiguous observations, exhausted limits and recoverable errors
+      just produce evidence records. FALCON never declares a patch correct and never submits on its own.</li>
+    <li><strong>Submit gate.</strong> If the orchestrator submits changed, unvalidated source, the runtime holds
+      that submit back once per episode with a fixed reminder. The next submit always goes through.</li>
+  </ol>
+
+  <h2>Arms (registry keys)</h2>
+  <table>
+    <thead><tr><th>Key</th><th>What it adds</th><th>Use</th></tr></thead>
+    <tbody>
+      <tr><td><code>boad_librarian_caveman</code></td><td>Unchanged method</td><td>Primary formal control</td></tr>
+      <tr><td><code>falcon_validation</code></td><td>Validation tool and submit gate only</td><td>Interface effects</td></tr>
+      <tr><td><code>falcon_prose</code></td><td>Plus hypotheses written as prose text</td><td>Prompting comparison</td></tr>
+      <tr><td><code>falcon_graph</code></td><td>Plus executable graph, fixed probe order</td><td>Execution comparison</td></tr>
+      <tr><td><code>falcon</code></td><td>Plus separation-per-cost selection</td><td>Frozen candidate</td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:10px;color:var(--muted)">All new arms turn Caveman on and turn ledger and Thrift off.</p>
+
+  <h2>Evaluation plan</h2>
+  <ul>
+    <li><strong>Development ablations:</strong> 40 tasks disjoint from SWE-bench Verified, split 10 calibration and 30 scored.</li>
+    <li><strong>Screening pilot:</strong> 100 paired tasks, then a conditional 500-task comparison that reuses those 100 pairs.</li>
+    <li><strong>Pass criteria:</strong> the resolve count is no lower than the control's, and mean full-episode GPU joules drop by
+      at least 10%, with a paired 95% interval above zero.</li>
+  </ul>
+
+  <h2>Reference papers</h2>
+  <p>The spec does not build on one paper. It positions FALCON against four. PracRepair is the closest repair
+  method and DoVer the closest controlled intervention method. Per the rationale, the contribution FALCON claims
+  is the graph contract and its role in measured repair orchestration, not diagnosis, hypotheses or cost-aware
+  selection on their own.</p>
+  <table>
+    <thead><tr><th>Paper</th><th>What it does</th><th>How FALCON differs</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://arxiv.org/html/2606.17612">PracRepair</a> <em>(closest repair method)</em></td>
+        <td>Dynamic evidence, question-driven diagnosis, explicit repair hypotheses, validation-guided refinement</td>
+        <td>Declares a bounded branching probe graph before execution and runs it with no model call per diagnostic step</td></tr>
+      <tr><td><a href="https://arxiv.org/html/2512.06749">DoVer</a> <em>(closest intervention method)</em></td>
+        <td>Failure hypotheses, targeted interventions in agent messages or plans, checkpoint replay, differential evaluation</td>
+        <td>Tests predicted program behavior with isolated code probes instead of editing and replaying a multi-agent conversation</td></tr>
+      <tr><td><a href="https://arxiv.org/html/2609.30734">Learning What to Skip</a></td>
+        <td>Counterfactual component omission, action-specific safety models, calibration and cost-saving selection</td>
+        <td>Chooses executable program probes rather than learning whether to omit a workflow component</td></tr>
+      <tr><td><a href="https://arxiv.org/html/2611.09891">CPU-ARC</a></td>
+        <td>Compiles reasoning into reusable executable semantic structures, sometimes with language model components</td>
+        <td>Disposable diagnosis within one repair episode, not generalized reusable reasoning across queries</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Code</h2>
+  <ul>
+    <li><code>src/eval_pipeline/agents/mas/falcon.py</code>: wiring</li>
+    <li><code>src/eval_pipeline/agents/runtime/falcon.py</code>, <code>runtime/falcon_graph.py</code>: graph validation and traversal</li>
+    <li><code>src/eval_pipeline/agents/execution/falcon_sandbox.py</code>: disposable containers</li>
+  </ul>
+
+  <p class="src">Source: <code>docs/specs/0004-falcon-executable-diagnosis/</code>. Spec 0005 covers environment parity
+  for validation containers (they load the same shell startup files as the agent's bash tool).</p>
+</main>
+
+<script>
+(function () {
+  const canvas = document.getElementById("flow");
+  const ctx = canvas.getContext("2d");
+
+  // Nodes laid out on a 1000 x 430 logical grid.
+  const nodes = {
+    repair:   { x: 30,  y: 40,  w: 190, h: 64, title: "Ordinary repair",   sub: "orchestrator + issue analyzer", kind: "base" },
+    validate: { x: 290, y: 40,  w: 200, h: 64, title: "validate_patch",    sub: "snapshot → disposable container", kind: "accent" },
+    trigger:  { x: 560, y: 40,  w: 190, h: 64, title: "Eligible failure?", sub: "changed source, ≤ 2 rounds", kind: "warn" },
+    graph:    { x: 790, y: 160, w: 190, h: 64, title: "Diagnostic graph",  sub: "hypotheses + probes", kind: "accent" },
+    check:    { x: 790, y: 290, w: 190, h: 64, title: "Structural check",  sub: "drop probes w/o marker", kind: "base" },
+    probes:   { x: 520, y: 290, w: 210, h: 64, title: "Run probes",        sub: "no model calls between", kind: "accent" },
+    evidence: { x: 260, y: 290, w: 200, h: 64, title: "Evidence record",   sub: "returned to caller", kind: "ok" },
+    gate:     { x: 30,  y: 180, w: 190, h: 64, title: "Submit gate",       sub: "withhold once if unvalidated", kind: "warn" },
+    done:     { x: 30,  y: 310, w: 190, h: 44, title: "Run ends",          sub: "", kind: "base" },
+  };
+
+  const edges = [
+    ["repair", "validate", ""],
+    ["validate", "trigger", ""],
+    ["trigger", "repair", "no", "arcTop"],
+    ["trigger", "graph", "yes"],
+    ["graph", "check", ""],
+    ["check", "probes", ""],
+    ["probes", "probes", "follow branch", "loop"],
+    ["probes", "evidence", ""],
+    ["evidence", "repair", ""],
+    ["repair", "gate", "submit"],
+    ["gate", "done", "allowed"],
+  ];
+
+  function css(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  function side(n, target) {
+    // pick the attachment point on n's border facing target's center
+    const cx = n.x + n.w / 2, cy = n.y + n.h / 2;
+    const tx = target.x + target.w / 2, ty = target.y + target.h / 2;
+    const dx = tx - cx, dy = ty - cy;
+    if (Math.abs(dx) * n.h > Math.abs(dy) * n.w) {
+      return { x: dx > 0 ? n.x + n.w : n.x, y: cy };
+    }
+    return { x: cx, y: dy > 0 ? n.y + n.h : n.y };
+  }
+
+  function arrowHead(x, y, angle, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - 9 * Math.cos(angle - 0.4), y - 9 * Math.sin(angle - 0.4));
+    ctx.lineTo(x - 9 * Math.cos(angle + 0.4), y - 9 * Math.sin(angle + 0.4));
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function label(text, x, y) {
+    if (!text) return;
+    ctx.font = "12px system-ui, sans-serif";
+    const w = ctx.measureText(text).width + 10;
+    ctx.fillStyle = css("--card");
+    ctx.fillRect(x - w / 2, y - 9, w, 18);
+    ctx.fillStyle = css("--muted");
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x, y);
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function draw() {
+    const W = 1000, H = 400;
+    const cssWidth = canvas.clientWidth;
+    const scale = cssWidth / W;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.style.height = (H * scale) + "px";
+    canvas.width = Math.round(cssWidth * dpr);
+    canvas.height = Math.round(H * scale * dpr);
+    ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const lineColor = css("--muted");
+    const colors = { base: css("--line"), accent: css("--accent"), warn: css("--warn"), ok: css("--ok") };
+
+    // edges
+    ctx.lineWidth = 1.5;
+    for (const [a, b, text, mode] of edges) {
+      const na = nodes[a], nb = nodes[b];
+      ctx.strokeStyle = lineColor;
+      if (mode === "loop") {
+        const x = na.x + na.w / 2 + 40, y = na.y + na.h;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.bezierCurveTo(x + 20, y + 50, x - 100, y + 50, x - 80, y);
+        ctx.stroke();
+        arrowHead(x - 80, y, -Math.PI / 2 - 0.3, lineColor);
+        label(text, x - 40, y + 38);
+        continue;
+      }
+      if (mode === "arcTop") {
+        const x1 = na.x + na.w / 2, x2 = nb.x + nb.w / 2, y = na.y;
+        ctx.beginPath();
+        ctx.moveTo(x1, y);
+        ctx.bezierCurveTo(x1, y - 36, x2, y - 36, x2, y);
+        ctx.stroke();
+        arrowHead(x2, y, Math.PI / 2 + 0.2, lineColor);
+        label(text, (x1 + x2) / 2, y - 27);
+        continue;
+      }
+      const p = side(na, nb), q = side(nb, na);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+      ctx.stroke();
+      arrowHead(q.x, q.y, Math.atan2(q.y - p.y, q.x - p.x), lineColor);
+      label(text, (p.x + q.x) / 2, (p.y + q.y) / 2);
+    }
+
+    // nodes
+    for (const n of Object.values(nodes)) {
+      roundRect(n.x, n.y, n.w, n.h, 9);
+      ctx.fillStyle = css("--card");
+      ctx.fill();
+      ctx.lineWidth = n.kind === "base" ? 1.5 : 2;
+      ctx.strokeStyle = colors[n.kind];
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = css("--fg");
+      ctx.font = "600 14px system-ui, sans-serif";
+      ctx.fillText(n.title, n.x + n.w / 2, n.y + (n.sub ? n.h / 2 - 9 : n.h / 2));
+      if (n.sub) {
+        ctx.fillStyle = css("--muted");
+        ctx.font = "12px system-ui, sans-serif";
+        ctx.fillText(n.sub, n.x + n.w / 2, n.y + n.h / 2 + 11);
+      }
+    }
+  }
+
+  draw();
+  window.addEventListener("resize", draw);
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+})();
+</script>
+</body>
+</html>
