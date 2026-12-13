@@ -105,3 +105,63 @@ def test_user_after_assistant_is_left_alone_and_input_not_mutated():
 def test_gemma_messages_pass_through_unchanged():
     msgs = _tool_turn() + [{"role": "user", "content": "x"}]
     assert normalize_messages(msgs, GEMMA) is msgs
+
+
+# --- BOAD orchestrator prompt: Gemma 4 gets native call wording ---
+
+from types import SimpleNamespace
+
+import pytest
+
+from eval_pipeline.agents import create_agent
+from eval_pipeline.agents.llm.profiles import render_tool_examples
+from eval_pipeline.agents.mas.prompts._boad import _ORCHESTRATOR_SYSTEM
+
+
+def test_gemma4_orchestrator_prompt_changes_only_the_two_format_lines():
+    old, new = _ORCHESTRATOR_SYSTEM.splitlines(), render_tool_examples(_ORCHESTRATOR_SYSTEM, GEMMA).splitlines()
+    assert len(old) == len(new)
+    assert [b for a, b in zip(old, new) if a != b] == [
+        "- Function calls MUST be made with the provided tools, never written out as text",
+        "- Your output should contain EXACTLY ONE function call",
+    ]
+
+
+@pytest.mark.parametrize("model", [DEVSTRAL, "Qwen/Qwen3.6-35B-A3B-FP8", "ByteDance-Seed/Seed-OSS-36B-Instruct", None])
+def test_other_models_keep_the_verbatim_orchestrator_prompt(model):
+    assert render_tool_examples(_ORCHESTRATOR_SYSTEM, model) == _ORCHESTRATOR_SYSTEM
+
+
+class _Built(Exception):
+    pass
+
+
+async def _built_orchestrator_prompt(runner) -> str:
+    """Run the method's setup with stub agents, up to the orchestrator."""
+    def build(*, agent_name, system_prompt, **_kw):
+        if agent_name == "orchestrator":
+            raise _Built(system_prompt)
+        return SimpleNamespace(name=agent_name, tools=[]), []
+
+    async def skip(*_a, **_k):
+        return None
+
+    runner.base_agent_builder = build
+    runner.docker = SimpleNamespace(container_name="unused")
+    if hasattr(runner, "_prepare_episode"):
+        runner._prepare_episode = skip
+    runtime = SimpleNamespace(max_observation_length=1000, bash_timeout=10, run_timeout=10, max_nudges=0)
+    with pytest.raises(_Built) as e:
+        await runner.run_with_executor("fix it", "/testbed", executor=None, runtime=runtime)
+    return str(e.value)
+
+
+@pytest.mark.parametrize("key", [
+    "boad", "boad_caveman", "boad_librarian", "boad_librarian_caveman", "falcon_validation", "falcon_graph",
+])
+@pytest.mark.parametrize("model,text_format", [(GEMMA, False), (DEVSTRAL, True)])
+async def test_built_orchestrator_prompt_follows_the_model(key, model, text_format):
+    """The prompt handed to the agent builder, not just the helper."""
+    prompt = await _built_orchestrator_prompt(create_agent(key, model=model))
+    assert ("<function=" in prompt) is text_format
+    assert ("never written out as text" in prompt) is not text_format

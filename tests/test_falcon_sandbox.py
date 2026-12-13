@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 import uuid
 from types import SimpleNamespace
@@ -56,6 +57,13 @@ class T(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 """
+
+
+@pytest.fixture(autouse=True)
+def capture_tmp(tmp_path, monkeypatch):
+    """Capture directories go under the test's own folder: most tests here
+    never reach the episode end that removes them."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
 
 
 @pytest.fixture
@@ -117,7 +125,7 @@ async def test_unittest_failure_on_initial_source_reserves_no_round(container, t
     assert ev.state == "resources_released" and ev.snapshot_id
     _assert_clean(runner, container)
     saved = json.loads((tmp_path / "falcon" / "falcon.json").read_text())
-    assert saved["schema_version"] == 3 and saved["coverage"]["recognized_failures"] == 1
+    assert saved["schema_version"] == 4 and saved["coverage"]["recognized_failures"] == 1
 
 
 async def test_distinct_source_changes_reserve_at_most_two_rounds(container, tmp_path):
@@ -508,7 +516,7 @@ async def test_round_real_probe_gets_setup_exports_and_instrumentation(container
     # Probe files never reach the candidate.
     assert _docker("exec", container, "test", "-e", "/testbed/falcon_probe_check.py", check=False).returncode == 1
     assert "(instrumented)" not in _docker("exec", container, "cat", "/testbed/sympy/__init__.py").stdout
-    assert rnd.cleanup_outcome == "image_removed"
+    assert rnd.cleanup_outcome == "archive_removed"
     _assert_clean(runner, container)
 
 

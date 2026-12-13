@@ -130,6 +130,25 @@ def identity_renderer(text: str) -> str:
     return text
 
 
+# BOAD's orchestrator prompt asks for calls written as ``<function=`` text.
+# Gemma 4 obeys literally, and its server side parser reads only native calls,
+# so the episode ends without running a tool. On the first sympy-24213 request
+# native calls rose from 8/24 (falcon_graph) and 10/24 (boad_librarian_caveman)
+# to 24/24 with these replacements. Other models keep the verbatim text.
+_GEMMA4_REWORDING = (
+    ("- Function calls MUST follow the specified format, start with <function= and end with </function>",
+     "- Function calls MUST be made with the provided tools, never written out as text"),
+    ("EXACTLY ONE function call (one <function=...> and </function> pair)",
+     "EXACTLY ONE function call"),
+)
+
+
+def gemma4_renderer(text: str) -> str:
+    for old, new in _GEMMA4_REWORDING:
+        text = text.replace(old, new)
+    return text
+
+
 def seed_oss_renderer(text: str) -> str:
     pieces: list[str] = []
     cursor = 0

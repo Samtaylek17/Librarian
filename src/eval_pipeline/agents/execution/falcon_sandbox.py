@@ -6,8 +6,10 @@ resource and then verifies, by name and label, that nothing remains. A
 failure to settle raises :class:`FalconQuarantine`, which ends the episode
 and must keep the worker out of rotation until an operator reconciles it.
 
-The candidate's main container is only ever read (``docker exec`` of a
-read-only enumeration script) and committed with pausing enabled. All
+The candidate's main container is only ever read. Its state is captured as
+a transplant (spec 0007): ``docker diff`` plus one archive of the changed
+paths, replayed into clones of the original task image. State a transplant
+cannot represent falls back to a commit with pausing enabled. All
 setup, validation, and probe commands run in clones started with
 ``--network none``, no capabilities, ``no-new-privileges``, and the main
 container's own CPU, memory, pid, shm, and ulimit settings.
@@ -20,8 +22,11 @@ import hashlib
 import io
 import json
 import logging
+import math
 import os
+import shutil
 import tarfile
+import tempfile
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -193,6 +198,71 @@ PREAMBLE_LOG_BYTES = 8 * 1024
 PATH_BYTES = 4 * 1024
 
 
+# ── Transplant capture (spec 0007) ───────────────────────────────────────
+# Constants frozen with the study configuration.
+CAPTURE_DIFF_SECONDS = 20.0
+CAPTURE_ARCHIVE_SECONDS = 20.0
+CAPTURE_ARCHIVE_BYTES = 256 * 1024 * 1024
+CAPTURE_MANIFEST_BYTES = 64 * 1024 * 1024
+# Paths a clone may lack: any ``__pycache__`` component, and these trees.
+CAPTURE_IGNORE_NAME = "__pycache__"
+CAPTURE_IGNORE = ("/tmp", "/root/.cache", "/var/lib/apt/lists", "/var/cache/apt", "/var/log")
+FALLBACK_REASONS = ("diff_failed", "diff_timeout", "unsupported_file_type", "archive_failed",
+                    "archive_over_cap", "clone_prepare_failed")
+
+
+def capture_ignored(path: str) -> bool:
+    return (CAPTURE_IGNORE_NAME in path.split("/")
+            or any(path == d or path.startswith(d + "/") for d in CAPTURE_IGNORE))
+
+
+# Reads only. stdin: NUL separated absolute paths. stderr: NUL separated
+# ``<depth><type><path>`` records, depth 0 for each path and 1 for each
+# child of a directory. stdout: the archive. ``head`` enforces the cap inside
+# the container, so an oversized read ends without leaving tar running there.
+_ARCHIVE_SH = r"""
+set -o pipefail
+export LC_ALL=C
+mapfile -d '' -t paths
+printf '%s\0' "${paths[@]}" \
+  | xargs -0 -r sh -c 'exec find "$@" -maxdepth 1 -printf "%d%y%p\0"' sh >&2 2>/dev/null || exit 81
+printf '%s\0' "${paths[@]#/}" \
+  | tar -C / --null --no-recursion --numeric-owner --format=gnu -T - -cf - 2>/dev/null \
+  | head -c "$1"
+"""
+
+# Runs as root in the clone before the archive is copied in, because
+# ``docker cp`` cannot replace a directory with another type. Removes, never
+# following symlinks: archived paths whose type differs, paths the candidate
+# deleted, and children of archived directories the candidate does not have.
+# A path that cannot be read or removed fails the preparation.
+_PRUNE_SH = f"""\
+set -o pipefail
+export LC_ALL=C
+cd {EXEC_DIR} || exit 2
+ignored() {{ case "$1" in {'|'.join([f'*/{CAPTURE_IGNORE_NAME}', f'*/{CAPTURE_IGNORE_NAME}/*']
+                                  + [x for d in CAPTURE_IGNORE for x in (d, d + '/*')])}) return 0;; esac; return 1; }}
+absent_only() {{ ! grep -qvE '(No such file or directory|Not a directory)$' prune_err; }}
+declare -A want keep
+while IFS= read -r -d '' e; do want["${{e:1}}"]=${{e:0:1}}; done < prune_types
+while IFS= read -r -d '' e; do keep["$e"]=1; done < prune_children
+for p in "${{!want[@]}}"; do printf '%s\\0' "$p"; done \
+  | xargs -0 -r sh -c 'find "$@" -maxdepth 0 -printf "%y%p\\0"; true' sh > prune_have 2> prune_err
+absent_only || exit 3
+while IFS= read -r -d '' e; do
+  [ "${{want["${{e:1}}"]}}" = "${{e:0:1}}" ] || printf '%s\\0' "${{e:1}}"
+done < prune_have | xargs -0 -r rm -rf -- || exit 4
+xargs -0 -r rm -rf -- < prune_deletions || exit 5
+for p in "${{!want[@]}}"; do [ "${{want["$p"]}}" = d ] && printf '%s\\0' "$p"; done \
+  | xargs -0 -r sh -c 'find "$@" -mindepth 1 -maxdepth 1 -print0; true' sh > prune_have 2> prune_err
+absent_only || exit 6
+while IFS= read -r -d '' e; do
+  [ -n "${{keep["$e"]}}" ] || ignored "$e" || printf '%s\\0' "$e"
+done < prune_have | xargs -0 -r rm -rf -- || exit 7
+exit 0
+"""
+
+
 class FalconQuarantine(Exception):
     """Execution or cleanup could not be settled. End the episode; keep
     the worker out of rotation until the late resources are reconciled."""
@@ -200,15 +270,30 @@ class FalconQuarantine(Exception):
 
 class FalconCaptureBlocked(Exception):
     """State capture is unsupported or not quiescent. Recoverable: the
-    validation is reported as blocked and consumes no diagnostic round."""
+    validation is reported as blocked and consumes no diagnostic round.
+
+    When a transplant fell back before the commit was blocked, the fallback
+    is recorded here so the validation event can still show it."""
+
+    fallback_reason: str | None = None
+    diff_seconds: float | None = None
+    capture_seconds: float | None = None
+
+
+class _Fallback(Exception):
+    """A transplant cannot represent this state: commit instead."""
+
+    def __init__(self, reason: str, detail: str = ""):
+        super().__init__(f"{reason}: {detail}" if detail else reason)
+        self.reason = reason
 
 
 # ── Resource ledger ──────────────────────────────────────────────────────
 @dataclass
 class LedgerEntry:
     op_id: str
-    kind: str  # "image" | "container"
-    name: str
+    kind: str  # "image" | "container" | "archive"
+    name: str  # for an archive, its host path
     purpose: str
     labels: dict[str, str]
     state: str = "reserved"  # reserved → issued → acknowledged → removed | failed
@@ -224,13 +309,15 @@ class ResourceLedger:
         self.entries: list[LedgerEntry] = []
         self._n = 0
 
-    def reserve(self, kind: str, purpose: str) -> LedgerEntry:
+    def reserve(self, kind: str, purpose: str, *, directory: str | None = None) -> LedgerEntry:
         self._n += 1
         op_id = f"{self.episode_id}-{self._n:04d}"
         # Image repositories must be lowercase.
         name = f"falcon-{op_id}".lower()
         if kind == "image":
             name = f"{name}:{purpose}"
+        elif kind == "archive":
+            name = os.path.join(directory or "", f"{name}.tar")
         entry = LedgerEntry(
             op_id=op_id, kind=kind, name=name, purpose=purpose,
             labels={LABEL_EPISODE: self.episode_id, LABEL_OP: op_id, LABEL_PURPOSE: purpose},
@@ -334,13 +421,20 @@ class DockerCLI:
         env["DOCKER_HOST"] = self.docker_host
         return env
 
-    async def run(self, *args: str, timeout: float, stdin: bytes | None = None) -> CliResult:
-        proc = await asyncio.create_subprocess_exec(
-            "docker", *args,
-            stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            env=self._env(),
-        )
+    async def run(self, *args: str, timeout: float, stdin: bytes | None = None,
+                  stdin_path: str | None = None) -> CliResult:
+        source = open(stdin_path, "rb") if stdin_path else None
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "docker", *args,
+                stdin=source or (asyncio.subprocess.PIPE if stdin is not None
+                                 else asyncio.subprocess.DEVNULL),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                env=self._env(),
+            )
+        finally:
+            if source:
+                source.close()
         try:
             out, err = await asyncio.wait_for(proc.communicate(stdin), timeout=max(timeout, 0.1))
             return CliResult(proc.returncode, out, err)
@@ -389,6 +483,60 @@ class DockerCLI:
         except asyncio.CancelledError:
             await settle(self._reap(proc))
             raise
+
+    async def save(self, *args: str, stdin: bytes, path: str, limit: int,
+                   timeout: float) -> tuple[CliResult, int, str]:
+        """Stream stdout to ``path``, stopping once it passes ``limit``.
+        Returns the result (stderr kept, also bounded), the bytes received,
+        and their sha256."""
+        hasher, total, err = hashlib.sha256(), 0, bytearray()
+        with open(path, "wb", opener=lambda f, flags: os.open(f, flags, 0o600)) as sink:
+            proc = await asyncio.create_subprocess_exec(
+                "docker", *args, stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=self._env(),
+            )
+
+            async def feed() -> None:
+                try:
+                    proc.stdin.write(stdin)
+                    await proc.stdin.drain()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                finally:
+                    proc.stdin.close()
+
+            async def pump_out() -> None:
+                nonlocal total
+                while total <= limit and (chunk := await proc.stdout.read(1024 * 1024)):
+                    total += len(chunk)
+                    hasher.update(chunk)
+                    sink.write(chunk)
+
+            async def pump_err() -> None:
+                while chunk := await proc.stderr.read(1024 * 1024):
+                    if len(err) <= CAPTURE_MANIFEST_BYTES:
+                        err.extend(chunk)
+
+            async def body() -> int | None:
+                side = asyncio.gather(feed(), pump_err())
+                try:
+                    await pump_out()
+                    if total > limit:
+                        return None
+                    await side
+                    return await proc.wait()
+                finally:
+                    side.cancel()
+                    await asyncio.gather(side, return_exceptions=True)
+
+            timed_out = False
+            try:
+                rc = await asyncio.wait_for(body(), timeout=max(timeout, 0.1))
+            except asyncio.TimeoutError:
+                rc, timed_out = None, True
+            finally:
+                await settle(self._reap(proc))
+        return CliResult(rc, b"", bytes(err), timed_out), total, hasher.hexdigest()
 
 
 # ── Process inspection ───────────────────────────────────────────────────
@@ -455,6 +603,72 @@ class Snapshot:
     digest: str  # over image ID + canonical inspect metadata
     op_id: str
     capture_seconds: float
+    # Spec 0007. ``method`` is ``transplant`` or ``commit``; the image fields
+    # above are empty for a transplant, the archive fields below for a commit.
+    method: str = "commit"
+    diff_seconds: float | None = None
+    fallback_reason: str | None = None
+    base_image_id: str | None = None
+    archive_path: str | None = None
+    archive_digest: str | None = None
+    archive_bytes: int | None = None
+    prune_manifest: dict[str, Any] | None = None  # deletions, types, children
+    clone_config: dict[str, Any] | None = None  # env, working_dir, user
+    clock: float = 0.0  # monotonic end of the one capture clock
+
+    @property
+    def snapshot_id(self) -> str:
+        return self.digest if self.method == "transplant" else self.image_id
+
+
+def parse_diff(data: bytes) -> tuple[list[str], list[str]]:
+    """``docker diff`` output as sorted (copy, deletion) lists without
+    ignored paths. Raises ValueError on a line it cannot parse."""
+    copy, delete = set(), set()
+    for line in data.decode("utf-8", "surrogateescape").split("\n"):
+        if not line:
+            continue
+        kind, _, path = line.partition(" ")
+        if kind not in ("A", "C", "D") or not path.startswith("/"):
+            raise ValueError(f"unparsable diff line {line[:200]!r}")
+        if path != "/" and not capture_ignored(path):
+            (delete if kind == "D" else copy).add(path)
+    return sorted(copy), sorted(delete)
+
+
+def parse_archive_manifest(data: bytes, paths: list[str]) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """The archive script's records as path types and directory child names.
+    Raises ValueError when a listed path has no type record."""
+    types: dict[str, str] = {}
+    children: dict[str, list[str]] = {}
+    for rec in data.decode("utf-8", "surrogateescape").split("\0"):
+        if not rec:
+            continue
+        depth, kind, path = rec[:1], rec[1:2], rec[2:]
+        if depth == "0":
+            types[path] = kind
+            if kind == "d":
+                children.setdefault(path, [])
+        elif depth == "1":
+            parent, _, name = path.rpartition("/")
+            children.setdefault(parent, []).append(name)
+        else:
+            raise ValueError(f"unparsable archive record {rec[:200]!r}")
+    if set(types) != set(paths):
+        raise ValueError("archive manifest does not match the copy list")
+    return dict(sorted(types.items())), {k: sorted(v) for k, v in sorted(children.items())}
+
+
+def _prune_files(manifest: dict[str, Any]) -> list[tuple[str, bytes]]:
+    def joined(items: Any) -> bytes:
+        return b"".join(i.encode("utf-8", "surrogateescape") + b"\0" for i in items)
+
+    return [
+        ("prune.sh", _PRUNE_SH.encode()),
+        ("prune_types", joined(kind + path for path, kind in manifest["types"].items())),
+        ("prune_deletions", joined(manifest["deletions"])),
+        ("prune_children", joined(f"{d}/{n}" for d, names in manifest["children"].items() for n in names)),
+    ]
 
 
 @dataclass
@@ -477,6 +691,10 @@ class IsolatedResult:
     # startup_file_exited | timeout).
     environment: dict[str, Any] | None = None
     reason: str | None = None
+    # Spec 0007: time from clone creation until its run script starts.
+    # ``prepare_failed`` means nothing ran because that stage failed.
+    clone_prepare_seconds: float | None = None
+    prepare_failed: bool = False
 
     def classification_text(self) -> str:
         return self.stdout.classification_text() + "\n" + self.stderr.classification_text()
@@ -651,6 +869,7 @@ class FalconSandbox:
         self.stream_limit = stream_limit
         self.cleanup_reserve = cleanup_reserve
         self._host_config: dict[str, Any] | None = None
+        self._capture_dir: str | None = None
 
     # -- reads of the main container ------------------------------------
     async def read_workspace(self, container: str | None = None, *, timeout: float = 60.0) -> bytes:
@@ -679,8 +898,9 @@ class FalconSandbox:
         data = json.loads(r.stdout or b"[]")
         return data[0] if data else None
 
-    async def check_capturable(self) -> None:
-        """Refuse state capture that a filesystem image cannot represent."""
+    async def check_capturable(self) -> dict[str, Any]:
+        """Refuse state capture that a filesystem image cannot represent.
+        Returns the candidate's inspect metadata."""
         info = await self.inspect(self.container)
         if info is None:
             raise FalconCaptureBlocked("cannot inspect candidate container")
@@ -702,10 +922,108 @@ class FalconSandbox:
                 "background processes present: "
                 + ", ".join(f"{p.comm}[{p.pid}]" for p in extra[:8])
             )
+        return info
 
     # -- capture ----------------------------------------------------------
     async def capture(self, *, timeout: float) -> Snapshot:
-        await self.check_capturable()
+        """Capture by transplant, or by commit when that cannot work. One
+        clock of ``timeout`` seconds covers every step, fallback included."""
+        t0 = time.monotonic()
+        clock = t0 + timeout
+        info = await self.check_capturable()
+        timing: dict[str, float | None] = {"diff": None}
+        try:
+            return await self._capture_transplant(info, t0, clock, timing)
+        except _Fallback as e:
+            logger.info("FALCON transplant capture fell back to commit: %s", e)
+            return await self.capture_commit(reason=e.reason, started=t0, clock=clock,
+                                             diff_seconds=timing["diff"])
+
+    async def _capture_transplant(self, info: dict[str, Any], t0: float, clock: float,
+                                  timing: dict[str, float | None]) -> Snapshot:
+        def left(limit: float) -> float:
+            return min(limit, clock - time.monotonic())
+
+        t_diff = time.monotonic()
+        r = await self.cli.run("diff", self.container, timeout=left(CAPTURE_DIFF_SECONDS))
+        timing["diff"] = time.monotonic() - t_diff
+        if r.timed_out:
+            raise _Fallback("diff_timeout")
+        if not r.ok:
+            raise _Fallback("diff_failed", r.err())
+        try:
+            paths, deletions = parse_diff(r.stdout)
+        except ValueError as e:
+            raise _Fallback("diff_failed", str(e)) from e
+
+        if self._capture_dir is None:
+            self._capture_dir = tempfile.mkdtemp(prefix="falcon_capture_")
+        entry = self.ledger.reserve("archive", "prevalidation", directory=self._capture_dir)
+        entry.state = "issued"
+        try:
+            budget = left(CAPTURE_ARCHIVE_SECONDS)
+            try:
+                # The inner limit ends the read inside the candidate even if
+                # only the client is killed here.
+                res, size, digest = await self.cli.save(
+                    "exec", "-i", "-u", "0", self.container,
+                    "timeout", "-s", "KILL", str(max(math.ceil(budget), 1)),
+                    "bash", "--noprofile", "--norc", "-c", _ARCHIVE_SH, "falcon-archive",
+                    str(CAPTURE_ARCHIVE_BYTES + 1),
+                    stdin=b"".join(p.encode("utf-8", "surrogateescape") + b"\0" for p in paths),
+                    path=entry.name, limit=CAPTURE_ARCHIVE_BYTES, timeout=budget,
+                )
+            except OSError as e:
+                raise _Fallback("archive_failed", str(e)) from e
+            if size > CAPTURE_ARCHIVE_BYTES:
+                raise _Fallback("archive_over_cap")
+            try:
+                types, children = parse_archive_manifest(res.stderr, paths)
+            except ValueError as e:
+                raise _Fallback("archive_failed", str(e)) from e
+            odd = [p for p, kind in types.items() if kind not in ("f", "l", "d")]
+            if odd:
+                raise _Fallback("unsupported_file_type", odd[0])
+            if not res.ok:
+                raise _Fallback("archive_failed", "timed out" if res.timed_out else f"exit {res.returncode}")
+            entry.state, entry.acknowledged_id = "acknowledged", f"sha256:{digest}"
+            config = info.get("Config") or {}
+            manifest = {"deletions": deletions, "types": types, "children": children}
+            clone_config = {"env": config.get("Env") or [], "working_dir": config.get("WorkingDir") or "",
+                            "user": config.get("User") or ""}
+            canonical = json.dumps({
+                "base_image_id": info["Image"], "archive_digest": entry.acknowledged_id,
+                "prune_manifest": manifest, "clone_config": clone_config,
+            }, sort_keys=True, separators=(",", ":"))
+            return Snapshot(
+                "", "", "sha256:" + hashlib.sha256(canonical.encode()).hexdigest(), entry.op_id,
+                time.monotonic() - t0, method="transplant", diff_seconds=timing["diff"],
+                base_image_id=info["Image"], archive_path=entry.name,
+                archive_digest=entry.acknowledged_id, archive_bytes=size,
+                prune_manifest=manifest, clone_config=clone_config, clock=clock,
+            )
+        except BaseException:
+            # Includes cancellation: no caller holds this snapshot yet.
+            await settle(self.release(entry))
+            raise
+
+    async def capture_commit(self, *, reason: str, started: float, clock: float,
+                             diff_seconds: float | None) -> Snapshot:
+        """The spec 0004 commit, run with the time left on the clock."""
+        try:
+            left = clock - time.monotonic()
+            if left < 1:
+                raise FalconCaptureBlocked(f"no capture time left for a commit after {reason}")
+            snapshot = await self._commit(left)
+        except FalconCaptureBlocked as e:
+            e.fallback_reason, e.diff_seconds = reason, diff_seconds
+            e.capture_seconds = time.monotonic() - started
+            raise
+        snapshot.capture_seconds = time.monotonic() - started
+        snapshot.fallback_reason, snapshot.diff_seconds, snapshot.clock = reason, diff_seconds, clock
+        return snapshot
+
+    async def _commit(self, timeout: float) -> Snapshot:
         entry = self.ledger.reserve("image", "prevalidation")
         changes: list[str] = []
         for k, v in entry.labels.items():
@@ -771,32 +1089,53 @@ class FalconSandbox:
         def remaining() -> float:
             return deadline - time.monotonic()
 
-        def fail(status: str, error: str) -> IsolatedResult:
-            return IsolatedResult(status, None, None, StreamCapture(self.stream_limit),
-                                  StreamCapture(self.stream_limit), 0.0, entry.op_id, error=error)
+        t_prepare = time.monotonic()
 
+        def fail(error: str) -> IsolatedResult:
+            return IsolatedResult("resource_error", None, None, StreamCapture(self.stream_limit),
+                                  StreamCapture(self.stream_limit), 0.0, entry.op_id, error=error,
+                                  clone_prepare_seconds=time.monotonic() - t_prepare,
+                                  prepare_failed=True)
+
+        transplant = snapshot.method == "transplant"
+        files = _probe_files(self.work_dir, probe_files) if probe_files else []
+        identity: list[str] = []
+        if transplant:
+            files += _prune_files(snapshot.prune_manifest)
+            identity = [a for e in snapshot.clone_config["env"] for a in ("-e", e)]
+            if snapshot.clone_config["user"]:
+                identity += ["-u", snapshot.clone_config["user"]]
         labels = [a for k, v in entry.labels.items() for a in ("--label", f"{k}={v}")]
         entry.state = "issued"
         r = await self.cli.run(
             "create", "--name", entry.name, *labels,
             "--network", "none", "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges",
-            *_limit_args(self._host_config or {}),
+            *_limit_args(self._host_config or {}), *identity,
             "-w", self.work_dir, "--entrypoint", "sleep",
-            snapshot.image_name, "infinity",
+            snapshot.base_image_id if transplant else snapshot.image_name, "infinity",
             timeout=min(remaining(), 60),
         )
         if not r.ok:
-            return fail("resource_error", f"clone create failed: {r.err()}")
+            return fail(f"clone create failed: {r.err()}")
         entry.state, entry.acknowledged_id = "acknowledged", r.stdout.decode().strip()
-        r = await self.cli.run("cp", "-", f"{entry.name}:/", stdin=_scripts_tar(
-            setup, command, _probe_files(self.work_dir, probe_files) if probe_files else None),
+        r = await self.cli.run("cp", "-", f"{entry.name}:/", stdin=_scripts_tar(setup, command, files),
                                timeout=min(remaining(), 30))
         if not r.ok:
-            return fail("resource_error", f"script transport failed: {r.err()}")
+            return fail(f"script transport failed: {r.err()}")
         r = await self.cli.run("start", entry.name, timeout=min(remaining(), 30))
         if not r.ok:
-            return fail("resource_error", f"clone start failed: {r.err()}")
+            return fail(f"clone start failed: {r.err()}")
+        if transplant:
+            r = await self.cli.run("exec", "-u", "0", entry.name, "bash", "--noprofile", "--norc",
+                                   f"{EXEC_DIR}/prune.sh", timeout=min(remaining(), 30))
+            if not r.ok:
+                return fail(f"clone prune failed (rc={r.returncode}): {r.err()}")
+            r = await self.cli.run("cp", "-", f"{entry.name}:/", stdin_path=snapshot.archive_path,
+                                   timeout=min(remaining(), 30))
+            if not r.ok:
+                return fail(f"archive copy failed: {r.err()}")
+        prepared = time.monotonic() - t_prepare
 
         run_task = asyncio.ensure_future(self.cli.stream(
             "exec", "-w", self.work_dir, entry.name,
@@ -829,20 +1168,20 @@ class FalconSandbox:
         markers = await self.read_markers(entry.name)
         if expired == "environment":
             env = environment_record(markers, "timeout") if markers is not None else None
-            return self._environment_failed(entry, "timeout", env)
+            return self._environment_failed(entry, "timeout", env, prepared)
         pre, _ = preamble_outcome(markers) if markers is not None else (None, None)
         env = environment_record(markers, pre) if markers is not None and pre else None
 
         def result(status: str, exit_status: int | None, setup_rc: int | None, **kw: Any) -> IsolatedResult:
             return IsolatedResult(status, exit_status, setup_rc, out, err, 0.0, entry.op_id,
-                                  environment=env, **kw)
+                                  environment=env, clone_prepare_seconds=prepared, **kw)
 
         if expired == "setup":
             return result("setup_timeout", None, None)
         if cli.timed_out:
             return result("timeout", None, None)
         if pre in ("startup_file_failed", "startup_file_exited"):
-            return self._environment_failed(entry, pre, env)
+            return self._environment_failed(entry, pre, env, prepared)
         if markers is not None and pre is None:
             return result("resource_error", None, None, error="clone run script did not start")
 
@@ -884,12 +1223,12 @@ class FalconSandbox:
         return result("completed", cli.returncode, 0, workspace_tar=tar_bytes)
 
     def _environment_failed(self, entry: LedgerEntry, reason: str,
-                            env: dict[str, Any] | None) -> IsolatedResult:
+                            env: dict[str, Any] | None, prepared: float) -> IsolatedResult:
         """Startup failed: stdout and stderr are discarded, setup and command
         never ran, and the workspace read and stability check are skipped."""
         return IsolatedResult("environment_failed", None, None, StreamCapture(self.stream_limit),
                               StreamCapture(self.stream_limit), 0.0, entry.op_id,
-                              environment=env, reason=reason)
+                              environment=env, reason=reason, clone_prepare_seconds=prepared)
 
     async def read_markers(self, container: str, *, timeout: float = 10.0) -> dict[str, bytes] | None:
         """Every marker file of one clone in a single exec, or None when the
@@ -902,6 +1241,18 @@ class FalconSandbox:
         """Remove one reserved resource and verify it is gone. Raises
         :class:`FalconQuarantine` when that cannot be established."""
         if entry.state == "removed":
+            return
+        if entry.kind == "archive":
+            try:
+                os.unlink(entry.name)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                entry.error = str(e)
+            if os.path.lexists(entry.name):
+                entry.state, entry.cleanup = "failed", "unverified"
+                raise FalconQuarantine(f"could not remove archive {entry.name}: {entry.error}")
+            entry.state, entry.cleanup = "removed", "verified_absent"
             return
         deadline = time.monotonic() + self.cleanup_reserve
         if entry.kind == "container":
@@ -956,6 +1307,11 @@ class FalconSandbox:
                 await self.release(entry)
             except FalconQuarantine as e:
                 problems.append(str(e))
+        if self._capture_dir is not None:
+            shutil.rmtree(self._capture_dir, ignore_errors=True)
+            if os.path.exists(self._capture_dir):
+                problems.append(f"capture directory remains: {self._capture_dir}")
+            self._capture_dir = None
         label = f"label={LABEL_EPISODE}={self.ledger.episode_id}"
         for args in (("ps", "-aq", "--filter", label), ("images", "-q", "--filter", label)):
             r = await self.cli.run(*args, timeout=self.cleanup_reserve)

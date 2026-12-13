@@ -26,6 +26,7 @@ from agents import function_tool
 from eval_pipeline.agents.base import SubAgentSpec
 from eval_pipeline.agents.bases.delegation import invoke_agent_logged
 from eval_pipeline.agents.history import maybe_wrap_last_n
+from eval_pipeline.agents.llm.profiles import render_tool_examples
 from eval_pipeline.agents.mas._base import MASRunnerBase
 from eval_pipeline.agents.mas._delegation import make_ephemeral_delegate
 from eval_pipeline.agents.mas._runtime import init_mas_runtime
@@ -159,7 +160,7 @@ class BOADMASRunner(MASRunnerBase):
         orchestrator, orch_tools = self.base_agent_builder(
             docker=self.docker, work_dir=work_dir, llm_model=orch_llm,
             agent_name=orch_spec.name,
-            system_prompt=_cav(orch_spec.system_prompt.format(
+            system_prompt=_cav(render_tool_examples(orch_spec.system_prompt, self.model).format(
                 subagents_overview=_SUBAGENTS_OVERVIEW,
             )),
             extra_tools=[issue_analyzer, code_navigator],

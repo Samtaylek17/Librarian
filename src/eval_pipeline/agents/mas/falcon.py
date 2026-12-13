@@ -37,6 +37,7 @@ from eval_pipeline.agents.execution.falcon_sandbox import (
     Snapshot,
     FalconQuarantine,
     FalconSandbox,
+    LedgerEntry,
     new_episode_id,
     settle,
 )
@@ -222,6 +223,17 @@ class _EpisodeState:
                 "rounds_by_terminal_reason": dict(sorted(Counter(
                     _reason_key(r.terminal_reason) for r in self.rounds if r.terminal_reason
                 ).items())),
+                # Spec 0007: which capture path ran, why, and what it cost.
+                "validations_by_capture_method": dict(sorted(Counter(
+                    v.capture_method for v in self.validations if v.capture_method).items())),
+                "validations_by_fallback_reason": dict(sorted(Counter(
+                    v.fallback_reason for v in self.validations if v.fallback_reason).items())),
+                "capture_seconds_total": sum(v.capture_seconds or 0.0 for v in self.validations),
+                "clone_prepare_seconds_total": (
+                    sum(v.clone_prepare_seconds or 0.0 for v in self.validations)
+                    + sum((x or {}).get("clone_prepare_seconds") or 0.0 for r in self.rounds
+                          for x in (r.reproduction, *r.probe_results))
+                ),
                 "probe_unknown_reasons": dict(sorted(Counter(
                     _unknown_key(x.get("error_reason")) for r in self.rounds
                     for x in r.probe_results if x.get("status") == "unknown"
@@ -560,26 +572,44 @@ class FalconMASRunner(BOADLibrarianMASRunner):
                 cap_t = min(lim.snapshot_seconds, op_deadline - reserve - time.monotonic())
                 snapshot = await sandbox.capture(timeout=cap_t)
             except FalconCaptureBlocked as e:
-                ev.status, ev.state, ev.error_reason = "capture_blocked", "capture_failed", str(e)
+                return self._capture_blocked(ev, e)
+            self._record_capture(ev, snapshot)
+            if not await self._candidate_unchanged(sandbox, ev):
                 return
-            ev.snapshot_id, ev.snapshot_digest = snapshot.image_id, snapshot.digest
-            ev.capture_seconds = snapshot.capture_seconds
-            ev.resource_operation_ids.append(snapshot.op_id)
 
-            mid = parse_workspace_tar(await sandbox.read_workspace())
-            if mid.freshness_digest != before.freshness_digest:
-                ev.status, ev.state = "invalidated", "capture_failed"
-                ev.error_reason = "candidate changed during capture"
-                ev.candidate_stable = False
-                return
+            async def validate(snap: Snapshot):
+                res = await sandbox.run_isolated(
+                    snap, setup=ev.setup_command, command=ev.command,
+                    deadline=op_deadline - reserve,
+                    setup_seconds=lim.setup_seconds, purpose="validation",
+                    read_workspace_after=True,
+                )
+                ev.clone_prepare_seconds = (ev.clone_prepare_seconds or 0.0) + (res.clone_prepare_seconds or 0.0)
+                return res
 
             ev.state = "validating"
-            res = await sandbox.run_isolated(
-                snapshot, setup=ev.setup_command, command=ev.command,
-                deadline=op_deadline - reserve,
-                setup_seconds=lim.setup_seconds, purpose="validation",
-                read_workspace_after=True,
-            )
+            res = await validate(snapshot)
+            if res.prepare_failed and snapshot.method == "transplant":
+                # Spec 0007: fall back once, on what is left of the capture
+                # clock. Nothing ran in the failed clone.
+                logger.info("FALCON clone preparation failed, committing instead: %s", res.error)
+                ev.resource_operation_ids.append(res.op_id)
+                ev.state = "capturing"
+                spent, failed, snapshot = snapshot.capture_seconds, snapshot, None
+                await settle(self._release_snapshot(sandbox, failed))
+                if not await self._candidate_unchanged(sandbox, ev):
+                    return
+                try:
+                    snapshot = await sandbox.capture_commit(
+                        reason="clone_prepare_failed", started=time.monotonic() - spent,
+                        clock=failed.clock, diff_seconds=failed.diff_seconds)
+                except FalconCaptureBlocked as e:
+                    return self._capture_blocked(ev, e)
+                self._record_capture(ev, snapshot)
+                if not await self._candidate_unchanged(sandbox, ev):
+                    return
+                ev.state = "validating"
+                res = await validate(snapshot)
             ev.resource_operation_ids.append(res.op_id)
             ev.exit_status, ev.setup_status = res.exit_status, res.setup_status
             ev.environment = res.environment
@@ -603,13 +633,13 @@ class FalconMASRunner(BOADLibrarianMASRunner):
                         ev.clone_source_stable = clone.repair_fingerprint == ev.repair_fingerprint
 
                 after = parse_workspace_tar(await sandbox.read_workspace())
-                ev.candidate_stable = after.freshness_digest == before.freshness_digest
+                ev.candidate_stable = after.freshness_digest == ev.freshness_digest
                 if ev.status == "completed" and not ev.candidate_stable:
                     ev.status, ev.error_reason = "invalidated", "candidate changed during validation"
             decision = self._decide_round(st, ev)
             if decision.eligible and st.mode in DIAGNOSTIC_MODES:
                 # The round runs synchronously inside this tool call and
-                # keeps the prevalidation image until it ends.
+                # keeps the prevalidation snapshot until it ends.
                 rnd = self._open_round(st, ev, snapshot, decision.round_number)
                 await self._run_round(st, ev, rnd, snapshot, before)
         except FalconCaptureBlocked as e:
@@ -617,16 +647,47 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             ev.status, ev.error_reason = "resource_error", str(e)
         finally:
             if snapshot is not None:
-                entry = next(e for e in sandbox.ledger.entries if e.op_id == snapshot.op_id)
-                await settle(sandbox.release(entry))
+                entry = await settle(self._release_snapshot(sandbox, snapshot))
                 rnd = self._round_for(st, ev)
                 if rnd is not None and rnd.cleanup_outcome is None:
-                    rnd.cleanup_outcome = "image_removed" if entry.state == "removed" else "unverified"
+                    rnd.cleanup_outcome = f"{entry.kind}_removed" if entry.state == "removed" else "unverified"
             if ev.state in ("classified", "validating"):
                 ev.state = "resources_released"
 
         if ev.trigger is None:
             self._decide_round(st, ev)
+
+    @staticmethod
+    async def _release_snapshot(sandbox: FalconSandbox, snapshot: Snapshot) -> LedgerEntry:
+        entry = next(e for e in sandbox.ledger.entries if e.op_id == snapshot.op_id)
+        await sandbox.release(entry)
+        return entry
+
+    @staticmethod
+    def _record_capture(ev: ValidationEvent, snapshot: Snapshot) -> None:
+        ev.snapshot_id, ev.snapshot_digest = snapshot.snapshot_id, snapshot.digest
+        ev.capture_method, ev.fallback_reason = snapshot.method, snapshot.fallback_reason
+        ev.capture_seconds, ev.capture_diff_seconds = snapshot.capture_seconds, snapshot.diff_seconds
+        ev.capture_archive_bytes = snapshot.archive_bytes
+        ev.resource_operation_ids.append(snapshot.op_id)
+
+    @staticmethod
+    def _capture_blocked(ev: ValidationEvent, e: FalconCaptureBlocked) -> None:
+        ev.status, ev.state, ev.error_reason = "capture_blocked", "capture_failed", str(e)
+        if e.fallback_reason:
+            # The transplant fell back and then the commit was blocked too.
+            ev.capture_method, ev.fallback_reason = "commit", e.fallback_reason
+            ev.capture_seconds, ev.capture_diff_seconds = e.capture_seconds, e.diff_seconds
+            ev.snapshot_id = ev.snapshot_digest = ev.capture_archive_bytes = None
+
+    @staticmethod
+    async def _candidate_unchanged(sandbox: FalconSandbox, ev: ValidationEvent) -> bool:
+        now = parse_workspace_tar(await sandbox.read_workspace())
+        if now.freshness_digest == ev.freshness_digest:
+            return True
+        ev.status, ev.state = "invalidated", "capture_failed"
+        ev.error_reason, ev.candidate_stable = "candidate changed during capture", False
+        return False
 
     def _decide_round(self, st: _EpisodeState, ev: ValidationEvent):
         decision = st.allowance.decide(ev)
@@ -871,7 +932,7 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             "exit_status": res.exit_status, "classification": cls, "same_signature": same,
             "error_reason": res.error or res.reason, "environment": res.environment,
             "output": {"stdout": res.stdout.to_dict(), "stderr": res.stderr.to_dict()},
-            "seconds": res.elapsed_seconds,
+            "seconds": res.elapsed_seconds, "clone_prepare_seconds": res.clone_prepare_seconds,
         }
         rnd.costs["reproduction_seconds"] = res.elapsed_seconds
         return same
@@ -916,6 +977,7 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             "status": status, "exit_status": res.exit_status, "observation": label,
             "matched_branch": list(probe.branches[label]) if label else None,
             "evidence": obs.evidence, "error_reason": reason, "duration_seconds": res.elapsed_seconds,
+            "clone_prepare_seconds": res.clone_prepare_seconds,
             "environment": res.environment, "excerpt": excerpt,
             "output": {"stdout": res.stdout.to_dict(), "stderr": res.stderr.to_dict()},
             "cost_family": probe.cost_family,
@@ -934,7 +996,7 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             validation_id=ev.validation_id, source_fingerprint=ev.repair_fingerprint or "",
             filesystem_fingerprint=ev.snapshot_digest, state="declined",
             policy_id=None, calibration_digest=None, limits=asdict(st.limits),
-            terminal_reason="validation_only_arm", cleanup_outcome="image_removed",
+            terminal_reason="validation_only_arm",  # cleanup_outcome follows the release
             started_at=now, ended_at=now,
         ))
 

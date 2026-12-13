@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from eval_pipeline.agents.llm.tool_format import (
     ToolCallRenderer,
+    gemma4_renderer,
     identity_renderer,
     seed_oss_renderer,
 )
@@ -78,6 +79,7 @@ _GEMMA4 = ModelProfile(
     reasoning_block_pattern=re.compile(
         r"<\|channel>thought.*?<channel\|>", re.DOTALL,
     ),
+    tool_call_renderer=gemma4_renderer,
     thinking_extra_body={"chat_template_kwargs": {"enable_thinking": True}},
     no_thinking_extra_body={"chat_template_kwargs": {"enable_thinking": False}},
 )
