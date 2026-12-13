@@ -23,6 +23,8 @@ The main matrix is 11 methods: `vanilla`, and for each of HyperAgent and BOAD th
 | 6 | Standalone call, skip, or shorten | Release 1 | done |
 | 7 | Per call energy cap | Release 2 | planned |
 | 8 | Combination keys | Release 3 | planned |
+| 9 | Reprise | Follow up experiment | in-progress |
+| 10 | FALCON executable diagnosis | Next research direction | in-progress |
 
 ## Already built
 
@@ -74,6 +76,60 @@ spec [0002](../specs/0002-standalone-call-skip-shorten/index.md) · code in `src
 
 (basis: ProgRouter progress gap and budget penalty, and its warning that raw progress per joule collapsed pass rate to 17.7 percent. Prefix rule from The Physical Cost of Context and the A100 fit in `docs/agent-efficiency-review.md`. The 11 stay runnable because `configs/experiments/README.md` already treats a method as its own name in the registry.)
 
+### 9. Reprise · in-progress
+
+Reprise combines BOAD Librarian Caveman with an episode ledger. The controls include the published methods and the historical [Thrift result](../research/thrift-500.md).
+**Done when:** Reprise matches or exceeds the fresh BOAD Librarian resolve count and clears the paired clean joule gate on the 100 and 500 task matrices.
+spec [0003](../specs/0003-reprise.md) · code in `src/eval_pipeline/agents/runtime/reprise.py`
+- [x] Design it (spec): `/architect Reprise`
+- [x] Build it: `/develop Reprise`
+  - [x] Registry, episode ledger, and log integration
+  - [x] Paired matrix configs and gate report
+- [ ] Verify it: paired 100 task pilot, then 500 tasks if it passes
+- [ ] Document it: record Reprise results alongside Thrift
+
+## Next research direction
+
+### 10. FALCON executable diagnosis · in-progress
+
+Turn competing repair hypotheses into executable diagnostic graphs. Choose inexpensive experiments that distinguish explanations, then use observed evidence to avoid incorrect repair paths and repeated agent deliberation.
+**Done when:** the separate FALCON arm clears the frozen paired gate against Caveman plus Librarian with at least 10 percent lower mean full episode GPU joules, a paired 95 percent energy interval above zero, no lower observed resolve count, and a task level accuracy lower bound above minus 2 percentage points on the 500 task comparison; development ablations report whether executable diagnosis and ranking plus abstention add value.
+spec [0004](../specs/0004-falcon-executable-diagnosis/index.md) · code in `src/eval_pipeline/agents/mas/falcon.py`
+- [x] Design it (spec): `/architect FALCON executable diagnosis`
+- [ ] Build it: `/develop FALCON executable diagnosis`
+  - [ ] Isolated validation for orchestrator and issue analyzer, submit gate, repair identity, provenance, cleanup, and full episode telemetry (AC-1, AC-2, AC-5, AC-6, AC-7, AC-9, AC-12, AC-13)
+  - [x] Clone environment parity: startup file preamble, `environment_failed` status, fingerprint, and the corrected instruction, proven on the sympy 24213 image and an episode rerun (spec [0005](../specs/0004-falcon-executable-diagnosis/0005-validation-environment-parity.md), AC-14 to AC-19)
+  - [x] Complete diagnostic path through graph submission, reproduction, one probe, and evidence return (AC-3, AC-4, AC-5, AC-6, AC-12)
+  - [ ] Probe observation marker check: drop probes that can't print the marker, prune the graph, `no_observable_probes`, card line, coverage counts, and the working prompt example, proven on one live `falcon_graph` episode (spec [0006](../specs/0004-falcon-executable-diagnosis/0006-probe-observation-marker-check.md), AC-20 to AC-27)
+  - [ ] Validation capture by transplant: throwaway prototype on the sympy and conan images first, then diff and archive capture, clone preparation with commit as fallback, records at schema 4, and the parity check, proven on two live `falcon_graph` episodes (spec [0007](../specs/0004-falcon-executable-diagnosis/0007-validation-capture-transplant.md), AC-28 to AC-35)
+  - [ ] Bounded branching, replay, prose and ranked arms, and calibration producer (AC-1, AC-2, AC-4, AC-6, AC-7, AC-8, AC-12)
+  - [ ] Pinned inputs, separate calibration and scored development tasks, and component comparisons (AC-8, AC-9, AC-10, AC-12)
+  - [ ] Paired analyzer, frozen pilot, and conditional continuation to 500 tasks (AC-9, AC-10, AC-11, AC-12)
+- [ ] Verify it: `/check verify FALCON executable diagnosis`
+- [ ] Test it: `/test FALCON executable diagnosis`
+- [ ] Review it (fresh model): `/check review FALCON executable diagnosis`
+- [ ] Document it: `/document FALCON executable diagnosis`
+
+FALCON means Falsification Aware Librarian for Compute Optimized Navigation. The research hypothesis is that a small diagnostic cost can prevent larger costs from incorrect edits, repeated tests, and renewed analysis. Novelty and energy savings remain hypotheses until related work and experiments support them.
+
+This is the recommended next research feature. It inherits the Skateboard approach and GA workflow. It does not depend on Thrift or Reprise passing their gates. Existing experiment results remain part of the record.
+
+The research sequence stays coarse here; the confirmed spec owns the implementation tasks and advancement rules:
+
+| Stage | Deliverable | Decision before advancing |
+| --- | --- | --- |
+| 1. Define the contribution | Compare the mechanism with existing hypothesis driven repair, component skipping, and executable reasoning reuse. Record the control, evaluation splits, metrics, and proposed contribution. | Identify a substantive distinction and freeze the first experiment protocol. |
+| 2. Smallest usable diagnostic arm | After a failed patch attempt, produce competing explanations, predicted observations, and a bounded executable graph. Return actual probe evidence to the repairing agent. | Demonstrate the complete path, including inconclusive results, invalid assumptions, and fallback to ordinary execution. |
+| 3. Establish the mechanism | Compare the control, prose hypotheses, and executable graphs on development tasks. Measure diagnostic overhead and subsequent repair work. | Establish whether execution avoids enough repair work to justify further investment; retain a negative result if it does not. |
+| 4. Add energy aware selection | Compare fixed graph order with a policy that favors hypothesis separation per estimated execution second and abstains on zero separation. | Freeze costs from 10 calibration tasks, score all five arms on 30 separate development tasks, and report ranking plus abstention separately from graph execution. |
+| 5. Freeze and evaluate | Run the fixed 100 task paired screening pilot, then add the remaining 400 task pairs only if screening passes, reusing the original pilot pairs once. Publish all screening and final outcomes. | Apply the 500 task accuracy criterion and report overlap and statistical assumptions without claiming independent replication or conditional interval coverage. |
+
+The first arm uses the same model as its control and has its own registry key and experiment definition. Diagnostic graphs include competing predictions, assumptions, dependency freshness, and an explicit inconclusive or other explanation outcome. Model predictions are hypotheses, not correctness certificates. Validation, reproduction, and probes use disposable containers from candidate state captured before validation. The issue analyzer authors graphs and Librarian remains a locator. At most two distinct failed source repairs trigger rounds. Ordinary repair resumes after insufficient evidence only when cleanup is verified; unresolved execution quarantines the worker.
+
+Use development tasks disjoint from all 500 Verified IDs. Keep hidden tests available only to evaluation. Freeze the control, serving configuration, policy, task lists, dataset revisions, image digests, seeds, minimum energy saving, and accuracy criterion before formal runs. The spec defines the margin, uncertainty method, and sample size limits. Equal resolve counts or a nonsignificant difference alone do not establish equivalence. The initial probe selection heuristic does not predict downstream repair energy.
+
+Measure complete episode GPU joules, including diagnostic inference, as well as probe time, model calls, output tokens, failed repair attempts, and paired successes and failures. Report CPU or host energy when measurable and state the measurement boundary when it is unavailable. Preserve the existing rules for dedicated serving workers, prefix cache resets, and complete matched outcomes. Do not infer energy savings from token or call reductions alone.
+
 ## Release 2
 
 ### 7. Per call energy cap · needs a decision
@@ -102,6 +158,8 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Learned progress predictor**: a trained estimate of progress gain, and a zoo of model sizes.
 - **In model pruning**: token and feed forward pruning inside the forward pass.
 - **Other efficiency arms**: a command ledger, observation compression, and short return cards, already reviewed in `docs/agent-efficiency-review.md`.
+- **FALCON extensions (from spec 0004)**: learned downstream repair savings, cross task diagnostic memory, and model mixtures remain outside the first executable diagnosis experiment. An inconclusive accuracy result needs a separately designed follow up study.
+- **FALCON capture follow ups (from spec 0007)**: reusing a snapshot across validations with identical fingerprints, only if measured counts show capture still matters, and a host side diff of the container's upper directory, only if `docker diff` grows past a few seconds.
 
 ## Legend
 
