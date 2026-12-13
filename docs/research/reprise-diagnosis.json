@@ -1,0 +1,1596 @@
+{
+  "task_count": 100,
+  "totals": {
+    "reprise": {
+      "joules": 1962926.9899999998,
+      "output": 2532571,
+      "cached": 226949184,
+      "uncached": 15483734,
+      "calls": 9699,
+      "resolved": 71
+    },
+    "boad_librarian_caveman": {
+      "joules": 1644416.096,
+      "output": 2145449,
+      "cached": 250821120,
+      "uncached": 10768260,
+      "calls": 10055,
+      "resolved": 71
+    }
+  },
+  "roles": {
+    "reprise": {
+      "orchestrator": {
+        "calls": 3555,
+        "input_tokens": 96861118,
+        "cached_tokens": 91310208,
+        "output_tokens": 908014,
+        "duration_seconds": 5611.44,
+        "uncached_tokens": 5550910,
+        "joules": 733273.3416067311,
+        "measured_calls": 3555
+      },
+      "issue_analyzer": {
+        "calls": 4735,
+        "input_tokens": 130124704,
+        "cached_tokens": 122625888,
+        "output_tokens": 1370513,
+        "duration_seconds": 8282.128999999999,
+        "uncached_tokens": 7498816,
+        "joules": 1044900.3205872434,
+        "measured_calls": 4735
+      },
+      "librarian": {
+        "calls": 1409,
+        "input_tokens": 15447096,
+        "cached_tokens": 13013088,
+        "output_tokens": 254044,
+        "duration_seconds": 1602.0769999999995,
+        "uncached_tokens": 2434008,
+        "joules": 184753.33199579603,
+        "measured_calls": 1409
+      }
+    },
+    "boad_librarian_caveman": {
+      "orchestrator": {
+        "calls": 3619,
+        "input_tokens": 100429027,
+        "cached_tokens": 96367392,
+        "output_tokens": 834048,
+        "duration_seconds": 5319.182,
+        "uncached_tokens": 4061635,
+        "joules": 641091.7163505789,
+        "measured_calls": 3619
+      },
+      "librarian": {
+        "calls": 1650,
+        "input_tokens": 17799954,
+        "cached_tokens": 15960384,
+        "output_tokens": 198853,
+        "duration_seconds": 1375.508,
+        "uncached_tokens": 1839570,
+        "joules": 137580.42967775944,
+        "measured_calls": 1650
+      },
+      "issue_analyzer": {
+        "calls": 4786,
+        "input_tokens": 143360399,
+        "cached_tokens": 138493344,
+        "output_tokens": 1112548,
+        "duration_seconds": 7250.805999999999,
+        "uncached_tokens": 4867055,
+        "joules": 865743.9467269958,
+        "measured_calls": 4786
+      }
+    }
+  },
+  "ledger": {
+    "decisions": {
+      "bypass:potential_mutation": 7357,
+      "execute:cache_miss": 1663,
+      "replay:cached_success": 10,
+      "execute:replay_spent": 114
+    },
+    "bypass_verbs": {
+      "bash:find": 280,
+      "bash:grep": 1162,
+      "bash:cd": 5054,
+      "str_replace_editor:str_replace": 398,
+      "bash:wc": 8,
+      "str_replace_editor:<empty>": 46,
+      "bash:ls": 133,
+      "bash:cat": 129,
+      "str_replace_editor:update": 1,
+      "bash:echo": 2,
+      "bash:tail": 3,
+      "bash:python3": 33,
+      "bash:head": 18,
+      "bash:rm": 28,
+      "bash:python": 7,
+      "bash:locale": 1,
+      "bash:export": 1,
+      "str_replace_editor:create": 13,
+      "bash:mkdir": 9,
+      "str_replace_editor:replace": 6,
+      "bash:<empty>": 3,
+      "bash:sed": 10,
+      "bash:awk": 4,
+      "bash:mv": 1,
+      "str_replace_editor:str_replace>": 1,
+      "bash:tree": 1,
+      "bash:rg": 2,
+      "bash:for": 2,
+      "bash:git": 1
+    },
+    "bypass_cd_following_verbs": {
+      "python": 2274,
+      "git": 1092,
+      "rm": 116,
+      "grep": 583,
+      "cat": 156,
+      "python3": 549,
+      "find": 31,
+      "tail": 4,
+      "ls": 119,
+      "pip": 5,
+      "sed": 60,
+      "head": 26,
+      "mkdir": 15,
+      "DJANGO_SETTINGS_MODULE=tests.settings": 3,
+      "DJANGO_SETTINGS_MODULE=tests.test_sqlite": 3,
+      "mv": 1,
+      "awk": 5,
+      "echo": 9,
+      "timeout": 1,
+      "if": 2
+    },
+    "recurrence": {
+      "successful_eligible_executions": 1771,
+      "same_role_success_reexecuted_after_invalidation": 51
+    },
+    "summaries": {
+      "calls_with_summary_marker": 1728,
+      "summary_characters": 430846,
+      "summary_entries": 2692
+    }
+  },
+  "bypass_examples": {
+    "bash:find": {
+      "task": "astropy__astropy-13398",
+      "command": "find /testbed -type f -name \"*.py\" | xargs grep -l \"ITRS\\|AltAz\\|HADec\" 2>/dev/null | head -30",
+      "path": null
+    },
+    "bash:grep": {
+      "task": "astropy__astropy-13398",
+      "command": "grep -n \"test_straight_overhead\\|ITRS.*AltAz\\|ITRS.*HADec\\|itrs.*observed\" /testbed/astropy/coordinates/tests/test_intermediate_transformations.py | head -50",
+      "path": null
+    },
+    "bash:cd": {
+      "task": "astropy__astropy-13398",
+      "command": "cd /testbed && python -c \"\nfrom astropy.coordinates import frame_transform_graph\nfrom astropy.coordinates import ITRS, AltAz, HADec\n\n# Check if there's a direct transform from ITRS to AltAz\nprint('ITRS to AltAz path:')\ntry:\n    from astropy import time\n    t = time.Time('J2010')\n    itrs = ITRS(x=0*u.km, y=0*u.km, z=0*u.km, obstime=t)\n    aa = AltAz(obstime=t, location=itrs.earth_location)\n    res",
+      "path": null
+    },
+    "str_replace_editor:str_replace": {
+      "task": "astropy__astropy-13398",
+      "command": "str_replace",
+      "path": "/testbed/astropy/coordinates/builtin_frames/intermediate_rotation_transforms.py"
+    },
+    "bash:wc": {
+      "task": "astropy__astropy-13398",
+      "command": "wc -l /testbed/astropy/coordinates/builtin_frames/intermediate_rotation_transforms.py",
+      "path": null
+    },
+    "str_replace_editor:<empty>": {
+      "task": "astropy__astropy-14508",
+      "command": "",
+      "path": null
+    },
+    "bash:ls": {
+      "task": "astropy__astropy-14995",
+      "command": "ls -la /testbed/astropy/nddata/tests/",
+      "path": null
+    },
+    "bash:cat": {
+      "task": "astropy__astropy-7166",
+      "command": "cat /testbed/astropy/utils/tests/test_misc.py | head -100",
+      "path": null
+    },
+    "str_replace_editor:update": {
+      "task": "astropy__astropy-7166",
+      "command": "update",
+      "path": "/testbed/astropy/utils/misc.py"
+    },
+    "bash:echo": {
+      "task": "django__django-10097",
+      "command": "echo \"http://-.~_!$&'()*+,;=:%40:80%2f::::::@example.com\" >> /testbed/tests/validators/invalid_urls.txt",
+      "path": null
+    },
+    "bash:tail": {
+      "task": "django__django-10097",
+      "command": "tail -5 /testbed/tests/validators/invalid_urls.txt",
+      "path": null
+    },
+    "bash:python3": {
+      "task": "django__django-10097",
+      "command": "python3 -c \"import django; print(django.__file__)\"",
+      "path": null
+    },
+    "bash:head": {
+      "task": "django__django-10097",
+      "command": "head -20 /testbed/tests/runtests.py",
+      "path": null
+    },
+    "bash:rm": {
+      "task": "django__django-10554",
+      "command": "rm -f /testbed/test_settings.py",
+      "path": null
+    },
+    "bash:python": {
+      "task": "django__django-11490",
+      "command": "python /tmp/test_issue.py",
+      "path": null
+    },
+    "bash:locale": {
+      "task": "django__django-11532",
+      "command": "locale",
+      "path": null
+    },
+    "bash:export": {
+      "task": "django__django-11532",
+      "command": "export LC_ALL=en_US.UTF-8 2>/dev/null || export LANG=en_US.UTF-8 2>/dev/null; python3 /tmp/test_idna.py 2>&1 || echo \"UTF-8 locale not available\"",
+      "path": null
+    },
+    "str_replace_editor:create": {
+      "task": "django__django-11734",
+      "command": "create",
+      "path": "/testbed/test_outerref_exclude.py"
+    },
+    "bash:mkdir": {
+      "task": "django__django-12325",
+      "command": "mkdir -p /testbed/test_issue\ncat > /testbed/test_issue/__init__.py << 'EOF'\nEOF\ncat > /testbed/test_issue/models.py << 'EOF'\nfrom django.db import models\n\nclass Document(models.Model):\n    class Meta:\n        app_label = 'test_issue'\n\nclass Picking(Document):\n    document_ptr = models.OneToOneField(Document, on_delete=models.CASCADE, parent_link=True, related_name='+')\n    origin = models.OneToOne",
+      "path": null
+    },
+    "str_replace_editor:replace": {
+      "task": "django__django-12419",
+      "command": "replace",
+      "path": "/testbed/django/conf/global_settings.py"
+    },
+    "bash:<empty>": {
+      "task": "django__django-13406",
+      "command": "",
+      "path": null
+    },
+    "bash:sed": {
+      "task": "django__django-13741",
+      "command": "sed -n '165,172p' /testbed/django/contrib/auth/forms.py | cat -A",
+      "path": null
+    },
+    "bash:awk": {
+      "task": "django__django-13933",
+      "command": "awk '/^class ModelChoiceField/,/^class [A-Z]/ {print NR\": \"$0}' /testbed/django/forms/models.py | tail -30",
+      "path": null
+    },
+    "bash:mv": {
+      "task": "django__django-15280",
+      "command": "mv /testbed/test_issue.py /testbed/tests/test_issue.py && cd /testbed/tests && python runtests.py test_issue --verbosity=2 2>&1",
+      "path": null
+    },
+    "str_replace_editor:str_replace>": {
+      "task": "pydata__xarray-3305",
+      "command": "str_replace>",
+      "path": "/testbed/xarray/core/dataarray.py"
+    },
+    "bash:tree": {
+      "task": "pylint-dev__pylint-7080",
+      "command": "tree /testbed/tests/regrtest_data -L 3 2>/dev/null || find /testbed/tests/regrtest_data -type f | sort",
+      "path": null
+    },
+    "bash:rg": {
+      "task": "scikit-learn__scikit-learn-14141",
+      "command": "rg -rn \"def show_versions\" --type py /testbed",
+      "path": null
+    },
+    "bash:for": {
+      "task": "scikit-learn__scikit-learn-25102",
+      "command": "for f in /testbed/sklearn/feature_extraction/tests/test_text.py /testbed/sklearn/cross_decomposition/tests/test_pls.py /testbed/sklearn/compose/tests/test_column_transformer.py /testbed/sklearn/preprocessing/tests/test_function_transformer.py /testbed/sklearn/preprocessing/tests/test_encoders.py /testbed/sklearn/tests/test_pipeline.py /testbed/sklearn/tests/test_common.py /testbed/sklearn/tests/te",
+      "path": null
+    },
+    "bash:git": {
+      "task": "sphinx-doc__sphinx-9258",
+      "command": "git -C /testbed status",
+      "path": null
+    }
+  },
+  "replays": [
+    {
+      "task": "django__django-11490",
+      "role": "issue_analyzer",
+      "tool": "str_replace_editor",
+      "args": {
+        "command": "view",
+        "enable_linting": false,
+        "path": "/testbed/tests/queries/test_qs_combinators.py",
+        "view_range": [
+          199,
+          204
+        ]
+      },
+      "source_agent": "issue_analyzer-93c03a",
+      "source_turn": 46
+    },
+    {
+      "task": "django__django-13964",
+      "role": "librarian",
+      "tool": "str_replace_editor",
+      "args": {
+        "command": "view",
+        "enable_linting": false,
+        "path": "/testbed/django/db/models/base.py"
+      },
+      "source_agent": "librarian",
+      "source_turn": 1
+    },
+    {
+      "task": "django__django-16032",
+      "role": "issue_analyzer",
+      "tool": "str_replace_editor",
+      "args": {
+        "command": "view",
+        "enable_linting": false,
+        "path": "/testbed/tests/annotations/tests.py",
+        "view_range": [
+          1214,
+          1230
+        ]
+      },
+      "source_agent": "issue_analyzer-5e193d",
+      "source_turn": 59
+    },
+    {
+      "task": "django__django-16032",
+      "role": "issue_analyzer",
+      "tool": "str_replace_editor",
+      "args": {
+        "command": "view",
+        "enable_linting": false,
+        "path": "/testbed/django/db/models/lookups.py",
+        "view_range": [
+          415,
+          430
+        ]
+      },
+      "source_agent": "issue_analyzer-5e193d",
+      "source_turn": 65
+    },
+    {
+      "task": "django__django-16100",
+      "role": "issue_analyzer",
+      "tool": "bash",
+      "args": {
+        "command": "sed -n '1996,2040p' /testbed/django/contrib/admin/options.py"
+      },
+      "source_agent": "issue_analyzer-c7d9b4",
+      "source_turn": 6
+    },
+    {
+      "task": "django__django-16100",
+      "role": "issue_analyzer",
+      "tool": "bash",
+      "args": {
+        "command": "sed -n '1996,2045p' /testbed/django/contrib/admin/options.py"
+      },
+      "source_agent": "issue_analyzer-c7d9b4",
+      "source_turn": 10
+    },
+    {
+      "task": "mwaskom__seaborn-3069",
+      "role": "librarian",
+      "tool": "str_replace_editor",
+      "args": {
+        "command": "view",
+        "enable_linting": false,
+        "path": "/testbed/seaborn/_core/subplots.py",
+        "view_range": [
+          220,
+          260
+        ]
+      },
+      "source_agent": "librarian",
+      "source_turn": 5
+    },
+    {
+      "task": "mwaskom__seaborn-3069",
+      "role": "librarian",
+      "tool": "str_replace_editor",
+      "args": {
+        "command": "view",
+        "enable_linting": false,
+        "path": "/testbed/seaborn/_core/plot.py",
+        "view_range": [
+          1230,
+          1280
+        ]
+      },
+      "source_agent": "librarian",
+      "source_turn": 7
+    },
+    {
+      "task": "mwaskom__seaborn-3069",
+      "role": "librarian",
+      "tool": "str_replace_editor",
+      "args": {
+        "command": "view",
+        "enable_linting": false,
+        "path": "/testbed/seaborn/_core/plot.py",
+        "view_range": [
+          1403,
+          1432
+        ]
+      },
+      "source_agent": "librarian",
+      "source_turn": 7
+    },
+    {
+      "task": "scikit-learn__scikit-learn-13124",
+      "role": "librarian",
+      "tool": "str_replace_editor",
+      "args": {
+        "command": "view",
+        "enable_linting": false,
+        "path": "/testbed/sklearn/model_selection/tests/test_split.py",
+        "view_range": [
+          345,
+          380
+        ]
+      },
+      "source_agent": "librarian",
+      "source_turn": 2
+    }
+  ],
+  "paired_outcome_groups": {
+    "reprise_fail_caveman_fail": {
+      "tasks": 22,
+      "reprise_joules": 674118.9090000001,
+      "caveman_joules": 610145.499,
+      "extra_joules": 63973.409999999974,
+      "extra_output_tokens": 74769,
+      "extra_uncached_tokens": 1380552,
+      "extra_calls": -233
+    },
+    "reprise_pass_caveman_pass": {
+      "tasks": 64,
+      "reprise_joules": 960355.323,
+      "caveman_joules": 703371.4009999998,
+      "extra_joules": 256983.9219999999,
+      "extra_output_tokens": 303579,
+      "extra_uncached_tokens": 2634684,
+      "extra_calls": 39
+    },
+    "reprise_pass_caveman_fail": {
+      "tasks": 7,
+      "reprise_joules": 142358.37099999998,
+      "caveman_joules": 141844.338,
+      "extra_joules": 514.0329999999958,
+      "extra_output_tokens": 6231,
+      "extra_uncached_tokens": 278616,
+      "extra_calls": -136
+    },
+    "reprise_fail_caveman_pass": {
+      "tasks": 7,
+      "reprise_joules": 186094.387,
+      "caveman_joules": 189054.858,
+      "extra_joules": -2960.4709999999977,
+      "extra_output_tokens": 2543,
+      "extra_uncached_tokens": 421622,
+      "extra_calls": -26
+    }
+  },
+  "paired_tasks": [
+    {
+      "task": "django__django-16032",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 119386.215,
+      "caveman_joules": 48682.897,
+      "extra_joules": 70703.318,
+      "extra_output_tokens": 78043,
+      "extra_uncached_tokens": 117548,
+      "extra_calls": -72
+    },
+    {
+      "task": "mwaskom__seaborn-3069",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 80141.303,
+      "caveman_joules": 26664.89,
+      "extra_joules": 53476.413,
+      "extra_output_tokens": 53580,
+      "extra_uncached_tokens": 393305,
+      "extra_calls": 66
+    },
+    {
+      "task": "django__django-15503",
+      "reprise_passed": false,
+      "caveman_passed": true,
+      "reprise_joules": 85650.136,
+      "caveman_joules": 39200.868,
+      "extra_joules": 46449.268,
+      "extra_output_tokens": 60285,
+      "extra_uncached_tokens": 215398,
+      "extra_calls": 113
+    },
+    {
+      "task": "pylint-dev__pylint-7080",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 40380.505,
+      "caveman_joules": 7638.705,
+      "extra_joules": 32741.799999999996,
+      "extra_output_tokens": 42694,
+      "extra_uncached_tokens": 159028,
+      "extra_calls": 95
+    },
+    {
+      "task": "sphinx-doc__sphinx-9229",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 66132.848,
+      "caveman_joules": 33813.086,
+      "extra_joules": 32319.761999999995,
+      "extra_output_tokens": 38185,
+      "extra_uncached_tokens": 157575,
+      "extra_calls": 2
+    },
+    {
+      "task": "django__django-13112",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 50494.027,
+      "caveman_joules": 22365.354,
+      "extra_joules": 28128.673000000003,
+      "extra_output_tokens": 34842,
+      "extra_uncached_tokens": 133442,
+      "extra_calls": -14
+    },
+    {
+      "task": "sympy__sympy-24443",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 38453.363,
+      "caveman_joules": 13080.261,
+      "extra_joules": 25373.102,
+      "extra_output_tokens": 33763,
+      "extra_uncached_tokens": 94897,
+      "extra_calls": 79
+    },
+    {
+      "task": "pytest-dev__pytest-6197",
+      "reprise_passed": true,
+      "caveman_passed": false,
+      "reprise_joules": 36891.931,
+      "caveman_joules": 12042.401,
+      "extra_joules": 24849.53,
+      "extra_output_tokens": 31869,
+      "extra_uncached_tokens": 77817,
+      "extra_calls": 0
+    },
+    {
+      "task": "pydata__xarray-4695",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 24860.875,
+      "caveman_joules": 6930.186,
+      "extra_joules": 17930.689,
+      "extra_output_tokens": 23191,
+      "extra_uncached_tokens": 120531,
+      "extra_calls": 66
+    },
+    {
+      "task": "astropy__astropy-13398",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 35953.479,
+      "caveman_joules": 18162.697,
+      "extra_joules": 17790.782,
+      "extra_output_tokens": 19593,
+      "extra_uncached_tokens": 176608,
+      "extra_calls": 57
+    },
+    {
+      "task": "django__django-11490",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 27722.688,
+      "caveman_joules": 13818.208,
+      "extra_joules": 13904.479999999998,
+      "extra_output_tokens": 17209,
+      "extra_uncached_tokens": 73889,
+      "extra_calls": -8
+    },
+    {
+      "task": "django__django-15161",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 24248.519,
+      "caveman_joules": 11112.451,
+      "extra_joules": 13136.068000000001,
+      "extra_output_tokens": 18145,
+      "extra_uncached_tokens": 76304,
+      "extra_calls": 16
+    },
+    {
+      "task": "django__django-15268",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 24489.608,
+      "caveman_joules": 13175.219,
+      "extra_joules": 11314.389000000001,
+      "extra_output_tokens": 16880,
+      "extra_uncached_tokens": 129134,
+      "extra_calls": 76
+    },
+    {
+      "task": "django__django-12125",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 46432.923,
+      "caveman_joules": 35307.526,
+      "extra_joules": 11125.397000000004,
+      "extra_output_tokens": 14407,
+      "extra_uncached_tokens": 63905,
+      "extra_calls": -68
+    },
+    {
+      "task": "django__django-13158",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 16635.521,
+      "caveman_joules": 7867.296,
+      "extra_joules": 8768.225,
+      "extra_output_tokens": 12068,
+      "extra_uncached_tokens": 90783,
+      "extra_calls": 36
+    },
+    {
+      "task": "django__django-11141",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 16292.305,
+      "caveman_joules": 7740.144,
+      "extra_joules": 8552.161,
+      "extra_output_tokens": 10515,
+      "extra_uncached_tokens": 91009,
+      "extra_calls": 32
+    },
+    {
+      "task": "sympy__sympy-22456",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 29542.911,
+      "caveman_joules": 21064.603,
+      "extra_joules": 8478.308,
+      "extra_output_tokens": 11383,
+      "extra_uncached_tokens": 79174,
+      "extra_calls": 58
+    },
+    {
+      "task": "pydata__xarray-3305",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 16406.332,
+      "caveman_joules": 7996.991,
+      "extra_joules": 8409.340999999999,
+      "extra_output_tokens": 10916,
+      "extra_uncached_tokens": 71828,
+      "extra_calls": 35
+    },
+    {
+      "task": "scikit-learn__scikit-learn-25102",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 22469.385,
+      "caveman_joules": 14338.082,
+      "extra_joules": 8131.302999999998,
+      "extra_output_tokens": 7764,
+      "extra_uncached_tokens": 126912,
+      "extra_calls": 28
+    },
+    {
+      "task": "sphinx-doc__sphinx-7454",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 15723.976,
+      "caveman_joules": 9032.242,
+      "extra_joules": 6691.734,
+      "extra_output_tokens": 6878,
+      "extra_uncached_tokens": 52916,
+      "extra_calls": -8
+    },
+    {
+      "task": "sympy__sympy-21847",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 11666.724,
+      "caveman_joules": 5356.351,
+      "extra_joules": 6310.3730000000005,
+      "extra_output_tokens": 9331,
+      "extra_uncached_tokens": 38587,
+      "extra_calls": 25
+    },
+    {
+      "task": "django__django-13406",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 28085.783,
+      "caveman_joules": 22154.975,
+      "extra_joules": 5930.808000000001,
+      "extra_output_tokens": 6812,
+      "extra_uncached_tokens": 81473,
+      "extra_calls": -3
+    },
+    {
+      "task": "sphinx-doc__sphinx-9258",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 19778.25,
+      "caveman_joules": 13901.803,
+      "extra_joules": 5876.447,
+      "extra_output_tokens": 7111,
+      "extra_uncached_tokens": 55640,
+      "extra_calls": -4
+    },
+    {
+      "task": "sympy__sympy-21379",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 13966.824,
+      "caveman_joules": 8237.2,
+      "extra_joules": 5729.624,
+      "extra_output_tokens": 7582,
+      "extra_uncached_tokens": 59588,
+      "extra_calls": 9
+    },
+    {
+      "task": "sympy__sympy-19495",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 29165.717,
+      "caveman_joules": 23578.87,
+      "extra_joules": 5586.847000000002,
+      "extra_output_tokens": 3025,
+      "extra_uncached_tokens": 61466,
+      "extra_calls": -13
+    },
+    {
+      "task": "django__django-12304",
+      "reprise_passed": true,
+      "caveman_passed": false,
+      "reprise_joules": 11987.378,
+      "caveman_joules": 6703.189,
+      "extra_joules": 5284.189,
+      "extra_output_tokens": 7066,
+      "extra_uncached_tokens": 40257,
+      "extra_calls": 20
+    },
+    {
+      "task": "sympy__sympy-20801",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 16648.405,
+      "caveman_joules": 11526.854,
+      "extra_joules": 5121.5509999999995,
+      "extra_output_tokens": 6036,
+      "extra_uncached_tokens": 57316,
+      "extra_calls": -14
+    },
+    {
+      "task": "django__django-15375",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 15126.735,
+      "caveman_joules": 10158.114,
+      "extra_joules": 4968.621000000001,
+      "extra_output_tokens": 5209,
+      "extra_uncached_tokens": 73601,
+      "extra_calls": 0
+    },
+    {
+      "task": "scikit-learn__scikit-learn-13124",
+      "reprise_passed": false,
+      "caveman_passed": true,
+      "reprise_joules": 18849.743,
+      "caveman_joules": 13917.978,
+      "extra_joules": 4931.764999999999,
+      "extra_output_tokens": 6456,
+      "extra_uncached_tokens": 69492,
+      "extra_calls": 26
+    },
+    {
+      "task": "sphinx-doc__sphinx-9711",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 8574.157,
+      "caveman_joules": 4137.382,
+      "extra_joules": 4436.775,
+      "extra_output_tokens": 6527,
+      "extra_uncached_tokens": 62654,
+      "extra_calls": 44
+    },
+    {
+      "task": "django__django-14311",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 12350.735,
+      "caveman_joules": 8113.047,
+      "extra_joules": 4237.688000000001,
+      "extra_output_tokens": 5988,
+      "extra_uncached_tokens": 46293,
+      "extra_calls": 41
+    },
+    {
+      "task": "sympy__sympy-18199",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 9160.398,
+      "caveman_joules": 5015.25,
+      "extra_joules": 4145.147999999999,
+      "extra_output_tokens": 6051,
+      "extra_uncached_tokens": 31485,
+      "extra_calls": 3
+    },
+    {
+      "task": "django__django-11848",
+      "reprise_passed": false,
+      "caveman_passed": true,
+      "reprise_joules": 9757.654,
+      "caveman_joules": 5783.328,
+      "extra_joules": 3974.326,
+      "extra_output_tokens": 5653,
+      "extra_uncached_tokens": 33994,
+      "extra_calls": 3
+    },
+    {
+      "task": "django__django-15280",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 131209.485,
+      "caveman_joules": 127495.201,
+      "extra_joules": 3714.283999999985,
+      "extra_output_tokens": -3442,
+      "extra_uncached_tokens": -29453,
+      "extra_calls": -136
+    },
+    {
+      "task": "django__django-13417",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 11707.195,
+      "caveman_joules": 8252.441,
+      "extra_joules": 3454.753999999999,
+      "extra_output_tokens": 4483,
+      "extra_uncached_tokens": 61588,
+      "extra_calls": 5
+    },
+    {
+      "task": "scikit-learn__scikit-learn-13142",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 10241.027,
+      "caveman_joules": 6922.132,
+      "extra_joules": 3318.8950000000004,
+      "extra_output_tokens": 4348,
+      "extra_uncached_tokens": 40586,
+      "extra_calls": 1
+    },
+    {
+      "task": "django__django-13401",
+      "reprise_passed": false,
+      "caveman_passed": true,
+      "reprise_joules": 12253.666,
+      "caveman_joules": 9030.697,
+      "extra_joules": 3222.968999999999,
+      "extra_output_tokens": 3030,
+      "extra_uncached_tokens": 72863,
+      "extra_calls": 18
+    },
+    {
+      "task": "django__django-13343",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 10996.193,
+      "caveman_joules": 7931.224,
+      "extra_joules": 3064.968999999999,
+      "extra_output_tokens": 5265,
+      "extra_uncached_tokens": 67569,
+      "extra_calls": 45
+    },
+    {
+      "task": "sympy__sympy-15017",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 11244.485,
+      "caveman_joules": 8604.737,
+      "extra_joules": 2639.7480000000014,
+      "extra_output_tokens": 3959,
+      "extra_uncached_tokens": 54349,
+      "extra_calls": 19
+    },
+    {
+      "task": "pydata__xarray-4687",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 29080.989,
+      "caveman_joules": 26516.678,
+      "extra_joules": 2564.3110000000015,
+      "extra_output_tokens": 3159,
+      "extra_uncached_tokens": 104413,
+      "extra_calls": 26
+    },
+    {
+      "task": "scikit-learn__scikit-learn-13328",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 7222.667,
+      "caveman_joules": 4761.89,
+      "extra_joules": 2460.777,
+      "extra_output_tokens": 3194,
+      "extra_uncached_tokens": 41579,
+      "extra_calls": 9
+    },
+    {
+      "task": "django__django-11451",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 5961.732,
+      "caveman_joules": 4200.349,
+      "extra_joules": 1761.3829999999998,
+      "extra_output_tokens": 2724,
+      "extra_uncached_tokens": 28589,
+      "extra_calls": 18
+    },
+    {
+      "task": "pytest-dev__pytest-10081",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 9047.214,
+      "caveman_joules": 7565.08,
+      "extra_joules": 1482.134,
+      "extra_output_tokens": 1572,
+      "extra_uncached_tokens": 21901,
+      "extra_calls": 1
+    },
+    {
+      "task": "matplotlib__matplotlib-26113",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 5433.652,
+      "caveman_joules": 3973.92,
+      "extra_joules": 1459.732,
+      "extra_output_tokens": 1583,
+      "extra_uncached_tokens": 34105,
+      "extra_calls": 14
+    },
+    {
+      "task": "django__django-16100",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 9552.614,
+      "caveman_joules": 8205.768,
+      "extra_joules": 1346.8459999999995,
+      "extra_output_tokens": 2595,
+      "extra_uncached_tokens": 14818,
+      "extra_calls": -13
+    },
+    {
+      "task": "scikit-learn__scikit-learn-10297",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 5699.001,
+      "caveman_joules": 4355.947,
+      "extra_joules": 1343.054,
+      "extra_output_tokens": 685,
+      "extra_uncached_tokens": 51507,
+      "extra_calls": 3
+    },
+    {
+      "task": "matplotlib__matplotlib-25479",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 18476.38,
+      "caveman_joules": 17334.58,
+      "extra_joules": 1141.7999999999993,
+      "extra_output_tokens": 180,
+      "extra_uncached_tokens": 46213,
+      "extra_calls": -3
+    },
+    {
+      "task": "django__django-13933",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 7187.353,
+      "caveman_joules": 6198.739,
+      "extra_joules": 988.6140000000005,
+      "extra_output_tokens": 1584,
+      "extra_uncached_tokens": 18925,
+      "extra_calls": -6
+    },
+    {
+      "task": "django__django-12325",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 13054.772,
+      "caveman_joules": 12156.471,
+      "extra_joules": 898.3010000000013,
+      "extra_output_tokens": -231,
+      "extra_uncached_tokens": 41335,
+      "extra_calls": 2
+    },
+    {
+      "task": "scikit-learn__scikit-learn-25973",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 11210.271,
+      "caveman_joules": 10451.796,
+      "extra_joules": 758.4750000000004,
+      "extra_output_tokens": 1466,
+      "extra_uncached_tokens": 38660,
+      "extra_calls": -11
+    },
+    {
+      "task": "astropy__astropy-14995",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 7635.238,
+      "caveman_joules": 6938.402,
+      "extra_joules": 696.8360000000002,
+      "extra_output_tokens": 304,
+      "extra_uncached_tokens": 28302,
+      "extra_calls": -8
+    },
+    {
+      "task": "pytest-dev__pytest-7571",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 6852.202,
+      "caveman_joules": 6164.176,
+      "extra_joules": 688.0259999999998,
+      "extra_output_tokens": 627,
+      "extra_uncached_tokens": 33972,
+      "extra_calls": 6
+    },
+    {
+      "task": "sympy__sympy-16450",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 8679.803,
+      "caveman_joules": 8000.249,
+      "extra_joules": 679.5540000000001,
+      "extra_output_tokens": 934,
+      "extra_uncached_tokens": 3828,
+      "extra_calls": 5
+    },
+    {
+      "task": "psf__requests-2931",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 8912.018,
+      "caveman_joules": 8329.321,
+      "extra_joules": 582.6970000000001,
+      "extra_output_tokens": 269,
+      "extra_uncached_tokens": 31861,
+      "extra_calls": -5
+    },
+    {
+      "task": "django__django-13512",
+      "reprise_passed": false,
+      "caveman_passed": true,
+      "reprise_joules": 10053.558,
+      "caveman_joules": 9528.936,
+      "extra_joules": 524.6220000000012,
+      "extra_output_tokens": 580,
+      "extra_uncached_tokens": 48422,
+      "extra_calls": 15
+    },
+    {
+      "task": "django__django-13741",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 7418.928,
+      "caveman_joules": 6946.557,
+      "extra_joules": 472.3710000000001,
+      "extra_output_tokens": -299,
+      "extra_uncached_tokens": 40524,
+      "extra_calls": 5
+    },
+    {
+      "task": "django__django-10097",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 10704.942,
+      "caveman_joules": 10323.035,
+      "extra_joules": 381.90699999999924,
+      "extra_output_tokens": 593,
+      "extra_uncached_tokens": 9562,
+      "extra_calls": 5
+    },
+    {
+      "task": "django__django-14349",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 7651.702,
+      "caveman_joules": 7443.968,
+      "extra_joules": 207.73400000000038,
+      "extra_output_tokens": -618,
+      "extra_uncached_tokens": 36940,
+      "extra_calls": 12
+    },
+    {
+      "task": "sympy__sympy-13480",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 1727.941,
+      "caveman_joules": 1580.69,
+      "extra_joules": 147.25099999999998,
+      "extra_output_tokens": 118,
+      "extra_uncached_tokens": 5262,
+      "extra_calls": 0
+    },
+    {
+      "task": "django__django-11532",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 10447.399,
+      "caveman_joules": 10338.182,
+      "extra_joules": 109.21699999999873,
+      "extra_output_tokens": 339,
+      "extra_uncached_tokens": 32155,
+      "extra_calls": 6
+    },
+    {
+      "task": "django__django-10554",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 24946.156,
+      "caveman_joules": 24850.3,
+      "extra_joules": 95.85599999999977,
+      "extra_output_tokens": 996,
+      "extra_uncached_tokens": 27964,
+      "extra_calls": -31
+    },
+    {
+      "task": "astropy__astropy-14539",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 7968.12,
+      "caveman_joules": 7919.184,
+      "extra_joules": 48.935999999999694,
+      "extra_output_tokens": 431,
+      "extra_uncached_tokens": 18008,
+      "extra_calls": -1
+    },
+    {
+      "task": "pydata__xarray-3677",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 6014.48,
+      "caveman_joules": 5989.742,
+      "extra_joules": 24.737999999999374,
+      "extra_output_tokens": 233,
+      "extra_uncached_tokens": 2641,
+      "extra_calls": 7
+    },
+    {
+      "task": "django__django-13363",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 5830.295,
+      "caveman_joules": 5818.146,
+      "extra_joules": 12.149000000000342,
+      "extra_output_tokens": -602,
+      "extra_uncached_tokens": 33979,
+      "extra_calls": 1
+    },
+    {
+      "task": "django__django-16612",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 4070.186,
+      "caveman_joules": 4116.397,
+      "extra_joules": -46.210999999999785,
+      "extra_output_tokens": -102,
+      "extra_uncached_tokens": 3315,
+      "extra_calls": -8
+    },
+    {
+      "task": "pytest-dev__pytest-7432",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 6153.919,
+      "caveman_joules": 6295.971,
+      "extra_joules": -142.05199999999968,
+      "extra_output_tokens": -17,
+      "extra_uncached_tokens": 12405,
+      "extra_calls": -5
+    },
+    {
+      "task": "sympy__sympy-14711",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 3545.874,
+      "caveman_joules": 3748.25,
+      "extra_joules": -202.3760000000002,
+      "extra_output_tokens": -126,
+      "extra_uncached_tokens": -3001,
+      "extra_calls": -6
+    },
+    {
+      "task": "django__django-14089",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 2998.735,
+      "caveman_joules": 3309.21,
+      "extra_joules": -310.4749999999999,
+      "extra_output_tokens": -291,
+      "extra_uncached_tokens": -9185,
+      "extra_calls": -10
+    },
+    {
+      "task": "django__django-14915",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 4621.058,
+      "caveman_joules": 4977.229,
+      "extra_joules": -356.1710000000003,
+      "extra_output_tokens": -558,
+      "extra_uncached_tokens": 8821,
+      "extra_calls": -8
+    },
+    {
+      "task": "scikit-learn__scikit-learn-14141",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 2282.538,
+      "caveman_joules": 2777.496,
+      "extra_joules": -494.9580000000001,
+      "extra_output_tokens": -710,
+      "extra_uncached_tokens": 2617,
+      "extra_calls": -9
+    },
+    {
+      "task": "django__django-12419",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 4706.649,
+      "caveman_joules": 5247.506,
+      "extra_joules": -540.857,
+      "extra_output_tokens": -614,
+      "extra_uncached_tokens": -13080,
+      "extra_calls": -13
+    },
+    {
+      "task": "matplotlib__matplotlib-24970",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 9507.202,
+      "caveman_joules": 10123.965,
+      "extra_joules": -616.7630000000008,
+      "extra_output_tokens": -213,
+      "extra_uncached_tokens": -17445,
+      "extra_calls": -40
+    },
+    {
+      "task": "django__django-15499",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 5536.004,
+      "caveman_joules": 6480.751,
+      "extra_joules": -944.7470000000003,
+      "extra_output_tokens": -1101,
+      "extra_uncached_tokens": 25662,
+      "extra_calls": -8
+    },
+    {
+      "task": "scikit-learn__scikit-learn-26323",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 7101.813,
+      "caveman_joules": 8471.54,
+      "extra_joules": -1369.7270000000008,
+      "extra_output_tokens": -1693,
+      "extra_uncached_tokens": 22671,
+      "extra_calls": -7
+    },
+    {
+      "task": "astropy__astropy-7166",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 2741.981,
+      "caveman_joules": 4477.587,
+      "extra_joules": -1735.6060000000002,
+      "extra_output_tokens": -2130,
+      "extra_uncached_tokens": -28184,
+      "extra_calls": -14
+    },
+    {
+      "task": "django__django-13551",
+      "reprise_passed": true,
+      "caveman_passed": false,
+      "reprise_joules": 7948.708,
+      "caveman_joules": 9703.574,
+      "extra_joules": -1754.866000000001,
+      "extra_output_tokens": -1243,
+      "extra_uncached_tokens": -10265,
+      "extra_calls": -15
+    },
+    {
+      "task": "django__django-16493",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 8094.22,
+      "caveman_joules": 10134.778,
+      "extra_joules": -2040.558,
+      "extra_output_tokens": -1831,
+      "extra_uncached_tokens": -2124,
+      "extra_calls": -19
+    },
+    {
+      "task": "matplotlib__matplotlib-20859",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 3082.688,
+      "caveman_joules": 5216.148,
+      "extra_joules": -2133.46,
+      "extra_output_tokens": -3695,
+      "extra_uncached_tokens": -15427,
+      "extra_calls": -31
+    },
+    {
+      "task": "sympy__sympy-23413",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 23465.668,
+      "caveman_joules": 25845.794,
+      "extra_joules": -2380.126,
+      "extra_output_tokens": -2565,
+      "extra_uncached_tokens": 30190,
+      "extra_calls": 25
+    },
+    {
+      "task": "django__django-14034",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 13389.289,
+      "caveman_joules": 15776.73,
+      "extra_joules": -2387.440999999999,
+      "extra_output_tokens": -2862,
+      "extra_uncached_tokens": 38465,
+      "extra_calls": 5
+    },
+    {
+      "task": "django__django-16560",
+      "reprise_passed": true,
+      "caveman_passed": false,
+      "reprise_joules": 13073.332,
+      "caveman_joules": 15747.262,
+      "extra_joules": -2673.9300000000003,
+      "extra_output_tokens": -2925,
+      "extra_uncached_tokens": 56702,
+      "extra_calls": -4
+    },
+    {
+      "task": "astropy__astropy-14508",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 5120.321,
+      "caveman_joules": 7971.413,
+      "extra_joules": -2851.0919999999996,
+      "extra_output_tokens": -4574,
+      "extra_uncached_tokens": -8554,
+      "extra_calls": -25
+    },
+    {
+      "task": "django__django-11211",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 16894.069,
+      "caveman_joules": 19859.172,
+      "extra_joules": -2965.102999999999,
+      "extra_output_tokens": -3003,
+      "extra_uncached_tokens": 72176,
+      "extra_calls": -11
+    },
+    {
+      "task": "pydata__xarray-6992",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 8146.288,
+      "caveman_joules": 11180.054,
+      "extra_joules": -3033.7660000000005,
+      "extra_output_tokens": -4401,
+      "extra_uncached_tokens": -8971,
+      "extra_calls": -37
+    },
+    {
+      "task": "pylint-dev__pylint-4604",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 11434.511,
+      "caveman_joules": 14739.297,
+      "extra_joules": -3304.786,
+      "extra_output_tokens": -5652,
+      "extra_uncached_tokens": 7771,
+      "extra_calls": -31
+    },
+    {
+      "task": "pylint-dev__pylint-6528",
+      "reprise_passed": true,
+      "caveman_passed": false,
+      "reprise_joules": 24656.889,
+      "caveman_joules": 28894.064,
+      "extra_joules": -4237.174999999999,
+      "extra_output_tokens": -4050,
+      "extra_uncached_tokens": -18326,
+      "extra_calls": -63
+    },
+    {
+      "task": "django__django-11292",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 8133.948,
+      "caveman_joules": 12699.418,
+      "extra_joules": -4565.469999999999,
+      "extra_output_tokens": -5992,
+      "extra_uncached_tokens": -2760,
+      "extra_calls": -43
+    },
+    {
+      "task": "django__django-15278",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 16134.136,
+      "caveman_joules": 20783.062,
+      "extra_joules": -4648.926000000001,
+      "extra_output_tokens": -2695,
+      "extra_uncached_tokens": -3359,
+      "extra_calls": -18
+    },
+    {
+      "task": "sympy__sympy-14531",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 12766.665,
+      "caveman_joules": 17893.417,
+      "extra_joules": -5126.752,
+      "extra_output_tokens": -5658,
+      "extra_uncached_tokens": 26904,
+      "extra_calls": -40
+    },
+    {
+      "task": "django__django-13964",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 37128.764,
+      "caveman_joules": 42377.658,
+      "extra_joules": -5248.894,
+      "extra_output_tokens": -6097,
+      "extra_uncached_tokens": 76280,
+      "extra_calls": -29
+    },
+    {
+      "task": "sympy__sympy-16766",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 3224.129,
+      "caveman_joules": 8699.92,
+      "extra_joules": -5475.791,
+      "extra_output_tokens": -6753,
+      "extra_uncached_tokens": -27395,
+      "extra_calls": -44
+    },
+    {
+      "task": "django__django-11149",
+      "reprise_passed": true,
+      "caveman_passed": false,
+      "reprise_joules": 38441.958,
+      "caveman_joules": 46038.288,
+      "extra_joules": -7596.330000000002,
+      "extra_output_tokens": -5345,
+      "extra_uncached_tokens": 121564,
+      "extra_calls": -49
+    },
+    {
+      "task": "django__django-11400",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 6822.545,
+      "caveman_joules": 16947.758,
+      "extra_joules": -10125.213000000002,
+      "extra_output_tokens": -12411,
+      "extra_uncached_tokens": -21922,
+      "extra_calls": -55
+    },
+    {
+      "task": "sphinx-doc__sphinx-7889",
+      "reprise_passed": true,
+      "caveman_passed": true,
+      "reprise_joules": 6226.349,
+      "caveman_joules": 16844.956,
+      "extra_joules": -10618.606999999998,
+      "extra_output_tokens": -15606,
+      "extra_uncached_tokens": -35442,
+      "extra_calls": -59
+    },
+    {
+      "task": "django__django-15098",
+      "reprise_passed": false,
+      "caveman_passed": true,
+      "reprise_joules": 26075.057,
+      "caveman_joules": 37242.316,
+      "extra_joules": -11167.258999999998,
+      "extra_output_tokens": -15308,
+      "extra_uncached_tokens": 11441,
+      "extra_calls": -107
+    },
+    {
+      "task": "pytest-dev__pytest-10356",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 21255.65,
+      "caveman_joules": 33411.26,
+      "extra_joules": -12155.61,
+      "extra_output_tokens": -15526,
+      "extra_uncached_tokens": -761,
+      "extra_calls": -127
+    },
+    {
+      "task": "sphinx-doc__sphinx-9230",
+      "reprise_passed": true,
+      "caveman_passed": false,
+      "reprise_joules": 9358.175,
+      "caveman_joules": 22715.56,
+      "extra_joules": -13357.385000000002,
+      "extra_output_tokens": -19141,
+      "extra_uncached_tokens": 10867,
+      "extra_calls": -25
+    },
+    {
+      "task": "sphinx-doc__sphinx-11510",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 28616.148,
+      "caveman_joules": 57048.754,
+      "extra_joules": -28432.606,
+      "extra_output_tokens": -31736,
+      "extra_uncached_tokens": 62305,
+      "extra_calls": 8
+    },
+    {
+      "task": "django__django-11734",
+      "reprise_passed": false,
+      "caveman_passed": false,
+      "reprise_joules": 78868.12,
+      "caveman_joules": 109521.82,
+      "extra_joules": -30653.70000000001,
+      "extra_output_tokens": -33217,
+      "extra_uncached_tokens": 104691,
+      "extra_calls": -75
+    },
+    {
+      "task": "django__django-15022",
+      "reprise_passed": false,
+      "caveman_passed": true,
+      "reprise_joules": 23454.573,
+      "caveman_joules": 74350.735,
+      "extra_joules": -50896.162,
+      "extra_output_tokens": -58153,
+      "extra_uncached_tokens": -29988,
+      "extra_calls": -94
+    }
+  ],
+  "limitations": [
+    "Role and token differences describe observed trajectories, not causal component effects.",
+    "Summary character counts are not tokenizer counts or measured energy attribution.",
+    "Repeated successful commands after invalidation are diagnostic candidates, not safe replay opportunities.",
+    "Successful editor views are inferred from logged view observations; insertion into the ledger is not separately logged."
+  ]
+}

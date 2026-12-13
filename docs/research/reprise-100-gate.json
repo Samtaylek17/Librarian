@@ -1,0 +1,96 @@
+{
+  "task_count": 100,
+  "gate": {
+    "control_only": 5,
+    "candidate_only": 8,
+    "mcnemar_exact_p": 0.5810546875,
+    "mean_energy_savings": 0.05763782064166201,
+    "paired_energy_savings_95_ci": [
+      -0.11715337182310814,
+      0.22500289007419289
+    ],
+    "passes": false
+  },
+  "arms": {
+    "reprise": {
+      "episodes": 100,
+      "resolved": 71,
+      "mean_clean_joules": 19629.2699,
+      "totals": {
+        "output": 2532571,
+        "cached": 226949184,
+        "uncached": 15483734,
+        "calls": 9699
+      },
+      "ledger": {
+        "bypass": 7357,
+        "invalidation": 7357,
+        "execute": 1777,
+        "replay": 10
+      },
+      "failure_modes": {
+        "context_limit": 1,
+        "stuck": 1
+      }
+    },
+    "boad_librarian": {
+      "episodes": 100,
+      "resolved": 68,
+      "mean_clean_joules": 20829.85749,
+      "totals": {
+        "output": 2675744,
+        "cached": 322045152,
+        "uncached": 12473436,
+        "calls": 11584
+      },
+      "ledger": {},
+      "failure_modes": {
+        "stuck": 1,
+        "context_limit": 1
+      }
+    },
+    "boad_librarian_caveman": {
+      "episodes": 100,
+      "resolved": 71,
+      "mean_clean_joules": 16444.16096,
+      "totals": {
+        "output": 2145449,
+        "cached": 250821120,
+        "uncached": 10768260,
+        "calls": 10055
+      },
+      "ledger": {},
+      "failure_modes": {
+        "context_limit": 1
+      }
+    }
+  },
+  "control_source": "historical",
+  "controls_dir": "/data/temi/librarian-research/reprise-caveman-reeval.IuTngm",
+  "caveman_excluded_infrastructure_tasks": [],
+  "ledger_vs_caveman": {
+    "task_count": 100,
+    "control_only": 7,
+    "candidate_only": 7,
+    "mcnemar_exact_p": 1.0,
+    "mean_energy_savings": -0.1936923962096755,
+    "paired_energy_savings_95_ci": [
+      -0.39320056825443717,
+      -0.02731720557265345
+    ],
+    "passes": false
+  },
+  "caveman_vs_boad_librarian": {
+    "task_count": 100,
+    "eligible_for_pilot_gate": true,
+    "control_only": 5,
+    "candidate_only": 8,
+    "mcnemar_exact_p": 0.5810546875,
+    "mean_energy_savings": 0.21054856146305767,
+    "paired_energy_savings_95_ci": [
+      0.06381125482980171,
+      0.3495819656126937
+    ],
+    "passes": true
+  }
+}
