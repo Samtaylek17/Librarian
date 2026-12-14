@@ -1,7 +1,7 @@
 # 0004. FALCON executable diagnosis
 
 **Date**: 2026-12-02
-**Updated**: 2026-12-09, independent review resolutions applied; validation uptake amendment (validation for both repairing roles, one submit reminder); child spec 0005 (clone environment parity) added; 2026-12-10, child spec 0006 (probe observation marker check) added; 2026-12-12, child spec 0007 (validation capture by workspace transplant) added
+**Updated**: 2026-12-09, independent review resolutions applied; validation uptake amendment (validation for both repairing roles, one submit reminder); child spec 0005 (clone environment parity) added; 2026-12-10, child spec 0006 (probe observation marker check) added; 2026-12-12, child spec 0007 (validation capture by workspace transplant) added; 2026-12-14, child spec 0007 updated (change time scan)
 **Design confirmed**: 2026-12-09
 **Status**: In Progress
 
@@ -9,7 +9,7 @@
 
 - [0005 Validation clone environment parity](0005-validation-environment-parity.md): clones source the same shell startup files as the agent's bash tool, with an `environment_failed` status and a recorded fingerprint; supports the *Disposable container boundary* and the validation interface.
 - [0006 Probe observation marker check](0006-probe-observation-marker-check.md): probes that can't print `FALCON_OBSERVATION=` are dropped at graph submission, the rest of the graph runs, and the prompt example shows a working probe; supports the *Graph contract and execution*.
-- [0007 Validation capture by workspace transplant](0007-validation-capture-transplant.md): captures candidate state by replaying `docker diff` into clones of the task image, with `docker commit` as a recorded fallback, so validation no longer pays a 16 to 60 second commit; supports the *Disposable container boundary* and AC-5.
+- [0007 Validation capture by workspace transplant](0007-validation-capture-transplant.md): captures candidate state by replaying the changed paths into clones of the task image, found by a change time scan and checked against `docker diff` in parity mode, with `docker commit` as a recorded fallback, so validation no longer pays a 16 to 60 second commit; supports the *Disposable container boundary* and AC-5.
 
 ## Summary
 
@@ -325,7 +325,7 @@ Follow Skateboard delivery: first a complete small diagnostic arm, then evidence
 
 **Positive**: the graph is inspectable, model independent during traversal, and separable from prompt and validation effects. Existing published methods remain usable controls.
 
-**Tradeoffs**: every explicit validation now pays for isolated capture and execution, including successful validations and the validation only comparison arm. Issue analyzer access can raise the number of validations per episode, each paying a snapshot (about 11 seconds per commit on the development host's containerd image store). The submit gate can add one orchestrator turn plus one validation per episode. New arm issue analyzer prompts differ from the control's; the validation only arm measures that interface effect together with the gate. Snapshotting, reproduction, and extra analysis may consume more energy than the repairs they avoid. The first version declines tasks depending on process memory, mounted or unresolved background state, missing setup, or external services. Strict graph bounds may leave useful diagnoses unresolved. Cleanup uncertainty can quarantine a worker and stop an episode, rather than permitting a convenient but invalid fallback.
+**Tradeoffs**: every explicit validation now pays for isolated capture and execution, including successful validations and the validation only comparison arm. Issue analyzer access can raise the number of validations per episode, each paying a snapshot (measured at 3 to 9 seconds with the transplant in spec 0007, which the change time scan should reduce). The submit gate can add one orchestrator turn plus one validation per episode. New arm issue analyzer prompts differ from the control's; the validation only arm measures that interface effect together with the gate. Snapshotting, reproduction, and extra analysis may consume more energy than the repairs they avoid. The first version declines tasks depending on process memory, mounted or unresolved background state, missing setup, or external services. Strict graph bounds may leave useful diagnoses unresolved. Cleanup uncertainty can quarantine a worker and stop an episode, rather than permitting a convenient but invalid fallback.
 
 **Research limits**: graph execution and the selected heuristic may fail to improve either metric. Predicted outcomes can be wrong or fabricated by the model. Passing local probes is not proof of a correct patch. The 2 point margin permits that statistical tolerance and does not establish zero population regression. Measured GPU savings alone do not establish lower total system energy.
 

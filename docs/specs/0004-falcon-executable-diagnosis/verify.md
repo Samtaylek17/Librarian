@@ -1,4 +1,4 @@
-# Verify: FALCON executable diagnosis · spec 0004 · updated 2026-12-10
+# Verify: FALCON executable diagnosis · spec 0004 · updated 2026-12-14
 _Steps derived from spec 0004 acceptance criteria. `/check verify` runs these; `/test` locks the durable ones._
 
 ## Commands
@@ -33,5 +33,13 @@ _Added 2026-12-10. The test counts in the diagnostic path steps above predate th
 - [ ] `.venv/bin/python -m pytest -q tests/test_falcon_sandbox.py -k round_real` → 4 pass on the real image, with marker text in each probe command → AC-20 on real clones
 - [ ] Live `falcon_graph` episode on a task outside the Verified 500 (build plan step 4) → `falcon.json` has `schema_version` 3; `coverage.probes_dropped`, `coverage.rounds_by_terminal_reason`, and `coverage.probe_unknown_reasons` are present; each round has `dropped_probes`, and `pruned_graph` is set exactly when that list is nonempty; `instruction_digests.issue_analyzer_diagnostic` differs from earlier graph episodes. Record `probes_dropped` and `probe_unknown_reasons` as the first reading for the spec 0006 Follow-up gate → AC-24 (live), AC-26
 
+## Validation capture by transplant (child spec 0007)
+_Added 2026-12-14, for the change time scan (build step 5). Parity mode (AC-35, AC-37) isn't built yet, so it has no steps here._
+- [x] `.venv/bin/python -m pytest -q tests/test_falcon_transplant.py -k "not real"` → 19 pass, no task image needed: scan parsing, ignored and runtime paths, child names of `/`, every fallback reason, file name records over the cap, missing created time, host clock stepped back, shared clock, cancellation → AC-28, AC-30, AC-32, AC-36
+- [x] `.venv/bin/python -m pytest -q tests/test_falcon_transplant.py -k real` → 9 pass on the real sympy image: the clone matches the candidate after a moved folder, a backdated file, a hard link, a file name with a newline, a replaced folder, and a deleted `/srv`; an untouched container archives only `/etc` and git's own files; installs outside the repo transplant; a FIFO falls back to commit → AC-28, AC-29, AC-30, AC-32, AC-36
+- [x] Capture timed on both images with tmux installed and one edit and one deletion → sympy 0.99 to 1.14 s, conan 2.40 to 3.08 s, and each clone's git state and edited files match the candidate → AC-29, informs AC-34
+- [ ] Live `falcon_graph` episodes of `sympy__sympy-24213` and `conan-io__conan-17092`, on either backbone → in each `falcon.json`: `schema_version` 5, at least one validation, every `capture_method` is `transplant`, no status is `capture_blocked`, `capture_scan_seconds` is set, and median `capture_seconds` is 2 s or less on sympy and 4 s or less on conan → AC-31, AC-34
+- [ ] After each episode → `cleanup_problems` is empty and no `falcon_capture_*` folder from it is left under `TMPDIR` → AC-32
+
 ## Acceptance-criteria coverage
-- AC-1 … step 1 · AC-2, AC-5, AC-6, AC-12 … step 2 · AC-7, AC-9 … step 4 · AC-13 … steps 1, 2, 3 · AC-14 to AC-19 … clone environment parity steps · AC-3, AC-4, AC-5, AC-6, AC-12 … diagnostic path steps · AC-20 to AC-27 … probe observation marker check steps (AC-24 live and the Follow-up reading need the live episode)
+- AC-1 … step 1 · AC-2, AC-5, AC-6, AC-12 … step 2 · AC-7, AC-9 … step 4 · AC-13 … steps 1, 2, 3 · AC-14 to AC-19 … clone environment parity steps · AC-3, AC-4, AC-5, AC-6, AC-12 … diagnostic path steps · AC-20 to AC-27 … probe observation marker check steps (AC-24 live and the Follow-up reading need the live episode) · AC-28 to AC-32, AC-34, AC-36 … validation capture steps · AC-33 … live episodes cover `falcon_graph`; the other arms share the same code path · AC-35, AC-37 … need parity mode

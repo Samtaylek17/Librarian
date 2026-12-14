@@ -21,7 +21,7 @@ from pathlib import PurePosixPath
 from typing import Any, Iterable
 
 # 2: clone ``environment`` and ``environment_failed`` (spec 0005).
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 RESERVED_SCRATCH = ".falcon"
 VALIDATION_KINDS = ("pytest", "unittest", "reproduction")
 FALCON_MODES = ("validation", "prose", "fixed", "ranked")
@@ -439,11 +439,11 @@ class ValidationEvent:
     setup_status: int | None = None
     output: dict[str, Any] | None = None
     elapsed_seconds: float | None = None
-    # Total capture time: diff, archive, and any fallback commit (spec 0007).
+    # Total capture time: scan, archive, and any fallback commit (spec 0007).
     capture_seconds: float | None = None
     capture_method: str | None = None  # transplant | commit
     fallback_reason: str | None = None
-    capture_diff_seconds: float | None = None
+    capture_scan_seconds: float | None = None
     capture_archive_bytes: int | None = None
     clone_prepare_seconds: float | None = None
     clone_source_stable: bool | None = None

@@ -602,7 +602,7 @@ class FalconMASRunner(BOADLibrarianMASRunner):
                 try:
                     snapshot = await sandbox.capture_commit(
                         reason="clone_prepare_failed", started=time.monotonic() - spent,
-                        clock=failed.clock, diff_seconds=failed.diff_seconds)
+                        clock=failed.clock, scan_seconds=failed.scan_seconds)
                 except FalconCaptureBlocked as e:
                     return self._capture_blocked(ev, e)
                 self._record_capture(ev, snapshot)
@@ -667,7 +667,7 @@ class FalconMASRunner(BOADLibrarianMASRunner):
     def _record_capture(ev: ValidationEvent, snapshot: Snapshot) -> None:
         ev.snapshot_id, ev.snapshot_digest = snapshot.snapshot_id, snapshot.digest
         ev.capture_method, ev.fallback_reason = snapshot.method, snapshot.fallback_reason
-        ev.capture_seconds, ev.capture_diff_seconds = snapshot.capture_seconds, snapshot.diff_seconds
+        ev.capture_seconds, ev.capture_scan_seconds = snapshot.capture_seconds, snapshot.scan_seconds
         ev.capture_archive_bytes = snapshot.archive_bytes
         ev.resource_operation_ids.append(snapshot.op_id)
 
@@ -677,7 +677,7 @@ class FalconMASRunner(BOADLibrarianMASRunner):
         if e.fallback_reason:
             # The transplant fell back and then the commit was blocked too.
             ev.capture_method, ev.fallback_reason = "commit", e.fallback_reason
-            ev.capture_seconds, ev.capture_diff_seconds = e.capture_seconds, e.diff_seconds
+            ev.capture_seconds, ev.capture_scan_seconds = e.capture_seconds, e.scan_seconds
             ev.snapshot_id = ev.snapshot_digest = ev.capture_archive_bytes = None
 
     @staticmethod

@@ -101,7 +101,7 @@ spec [0004](../specs/0004-falcon-executable-diagnosis/index.md) · code in `src/
   - [x] Clone environment parity: startup file preamble, `environment_failed` status, fingerprint, and the corrected instruction, proven on the sympy 24213 image and an episode rerun (spec [0005](../specs/0004-falcon-executable-diagnosis/0005-validation-environment-parity.md), AC-14 to AC-19)
   - [x] Complete diagnostic path through graph submission, reproduction, one probe, and evidence return (AC-3, AC-4, AC-5, AC-6, AC-12)
   - [ ] Probe observation marker check: drop probes that can't print the marker, prune the graph, `no_observable_probes`, card line, coverage counts, and the working prompt example, proven on one live `falcon_graph` episode (spec [0006](../specs/0004-falcon-executable-diagnosis/0006-probe-observation-marker-check.md), AC-20 to AC-27)
-  - [ ] Validation capture by transplant: throwaway prototype on the sympy and conan images first, then diff and archive capture, clone preparation with commit as fallback, records at schema 4, and the parity check, proven on two live `falcon_graph` episodes (spec [0007](../specs/0004-falcon-executable-diagnosis/0007-validation-capture-transplant.md), AC-28 to AC-35)
+  - [ ] Validation capture by transplant: the transplant with commit fallback is built and ran on live Devstral episodes; still to do are the change time scan in place of `docker diff`, records at schema 5, two live `falcon_graph` episodes on either backbone, and parity mode with the scan check (spec [0007](../specs/0004-falcon-executable-diagnosis/0007-validation-capture-transplant.md), AC-28 to AC-37)
   - [ ] Bounded branching, replay, prose and ranked arms, and calibration producer (AC-1, AC-2, AC-4, AC-6, AC-7, AC-8, AC-12)
   - [ ] Pinned inputs, separate calibration and scored development tasks, and component comparisons (AC-8, AC-9, AC-10, AC-12)
   - [ ] Paired analyzer, frozen pilot, and conditional continuation to 500 tasks (AC-9, AC-10, AC-11, AC-12)
@@ -159,7 +159,7 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **In model pruning**: token and feed forward pruning inside the forward pass.
 - **Other efficiency arms**: a command ledger, observation compression, and short return cards, already reviewed in `docs/agent-efficiency-review.md`.
 - **FALCON extensions (from spec 0004)**: learned downstream repair savings, cross task diagnostic memory, and model mixtures remain outside the first executable diagnosis experiment. An inconclusive accuracy result needs a separately designed follow up study.
-- **FALCON capture follow ups (from spec 0007)**: reusing a snapshot across validations with identical fingerprints, only if measured counts show capture still matters, and a host side diff of the container's upper directory, only if `docker diff` grows past a few seconds.
+- **FALCON capture follow ups (from spec 0007)**: reusing a snapshot across validations with identical fingerprints, only if measured counts show capture still matters.
 
 ## Legend
 
