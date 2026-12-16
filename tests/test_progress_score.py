@@ -61,7 +61,9 @@ _REGISTRY_KEYS = {
     "thrift",
     "reprise",
     "falcon_validation",
+    "falcon_prose",
     "falcon_graph",
+    "falcon",
 }
 
 _SPAN = ("/testbed/pkg/mod.py", 10, 20)

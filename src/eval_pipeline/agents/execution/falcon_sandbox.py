@@ -205,6 +205,9 @@ CAPTURE_ARCHIVE_SECONDS = 20.0
 CAPTURE_ARCHIVE_BYTES = 256 * 1024 * 1024
 CAPTURE_MANIFEST_BYTES = 64 * 1024 * 1024
 CAPTURE_CLOCK_STEP_SECONDS = 1.0
+# Parity mode only (never in scored runs): its steps have their own limits.
+PARITY_DIFF_SECONDS = 60.0
+PARITY_COMMIT_SECONDS = 300.0
 # Paths a clone may lack: any ``__pycache__`` component, and these trees.
 CAPTURE_IGNORE_NAME = "__pycache__"
 CAPTURE_IGNORE = ("/tmp", "/root/.cache", "/var/lib/apt/lists", "/var/cache/apt", "/var/log")
@@ -644,6 +647,46 @@ def parse_scan(data: bytes) -> list[str]:
                    if p != "/" and not capture_runtime(p) and not capture_ignored(p)})
 
 
+def parse_diff(data: bytes) -> tuple[list[str], list[str]]:
+    """``docker diff`` output as sorted (changed, deleted) lists without
+    runtime and ignored paths. Raises ValueError on a line it cannot parse,
+    which includes the rest of a file name that holds a newline."""
+    changed, deleted = set(), set()
+    for line in data.decode("utf-8", "surrogateescape").split("\n"):
+        if not line:
+            continue
+        kind, _, path = line.partition(" ")
+        if kind not in ("A", "C", "D") or not path.startswith("/"):
+            raise ValueError(f"unparsable diff line {line[:200]!r}")
+        if path != "/" and not capture_runtime(path) and not capture_ignored(path):
+            (deleted if kind == "D" else changed).add(path)
+    return sorted(changed), sorted(deleted)
+
+
+def _deletion_covered(path: str, manifest: dict[str, Any]) -> bool:
+    """Whether a clone pruned by ``manifest`` lacks ``path``: the path or a
+    folder above it is missing from its parent's child names, or a folder
+    above it is no longer a folder."""
+    parent, parts = "/", path.strip("/").split("/")
+    for name in parts:
+        if parent != "/" and manifest["types"].get(parent, "d") != "d":
+            return True
+        names = manifest["children"].get(parent)
+        if names is not None and name not in names:
+            return True
+        parent = f"{parent.rstrip('/')}/{name}"
+    return False
+
+
+def check_scan(diff: bytes, manifest: dict[str, Any]) -> dict[str, Any]:
+    """Compare a transplant's manifest with ``docker diff`` (AC-37)."""
+    changed, deleted = parse_diff(diff)
+    missed = [p for p in changed if p not in manifest["types"]]
+    kept = [p for p in deleted if not _deletion_covered(p, manifest)]
+    return {"scan_check": "fail" if missed or kept else "pass", "scan_missed": missed,
+            "deletions_kept": kept, "scan_extra_count": len(manifest["types"].keys() - set(changed))}
+
+
 def parse_archive_manifest(data: bytes, paths: list[str]) -> tuple[dict[str, str], dict[str, list[str]]]:
     """The archive script's records as path types and directory child names.
     ``/`` has child names but no type, because it is never archived.
@@ -816,6 +859,12 @@ def _limit_args(host_config: dict[str, Any]) -> list[str]:
     for u in host_config.get("Ulimits") or []:
         args += ["--ulimit", f"{u['Name']}={u['Soft']}:{u['Hard']}"]
     return args
+
+
+def _clone_config(info: dict[str, Any]) -> dict[str, Any]:
+    config = info.get("Config") or {}
+    return {"env": config.get("Env") or [], "working_dir": config.get("WorkingDir") or "",
+            "user": config.get("User") or ""}
 
 
 @dataclass(frozen=True)
@@ -1013,10 +1062,8 @@ class FalconSandbox:
             if not res.ok:
                 raise _Fallback("archive_failed", "timed out" if res.timed_out else f"exit {res.returncode}")
             entry.state, entry.acknowledged_id = "acknowledged", f"sha256:{digest}"
-            config = info.get("Config") or {}
             manifest = {"types": types, "children": children}
-            clone_config = {"env": config.get("Env") or [], "working_dir": config.get("WorkingDir") or "",
-                            "user": config.get("User") or ""}
+            clone_config = _clone_config(info)
             canonical = json.dumps({
                 "base_image_id": info["Image"], "archive_digest": entry.acknowledged_id,
                 "prune_manifest": manifest, "clone_config": clone_config,
@@ -1079,6 +1126,33 @@ class FalconSandbox:
             entry.op_id, time.monotonic() - t0,
         )
 
+    # -- parity mode (spec 0007) ---------------------------------------------
+    async def compare_with_diff(self, snapshot: Snapshot) -> dict[str, Any]:
+        """The AC-37 fields for one transplant snapshot. ``void`` when
+        ``docker diff`` gives no usable answer."""
+        t0 = time.monotonic()
+        r = await self.cli.run("diff", self.container, timeout=PARITY_DIFF_SECONDS)
+        out: dict[str, Any] = {"diff_seconds": time.monotonic() - t0}
+        if not r.ok:
+            return {**out, "scan_void_reason": "diff timed out" if r.timed_out else f"diff failed: {r.err()}"}
+        try:
+            return {**out, **check_scan(r.stdout, snapshot.prune_manifest)}
+        except ValueError as e:
+            return {**out, "scan_void_reason": str(e)}
+
+    async def capture_reference(self) -> Snapshot:
+        """A commit of the same state, to compare a transplant against."""
+        return await self._commit(PARITY_COMMIT_SECONDS)
+
+    async def original_snapshot(self) -> Snapshot:
+        """The image the candidate was started from, with nothing replayed
+        onto it: the original code (spec 0008). Owns no resource."""
+        info = await self.inspect(self.container)
+        if info is None:
+            raise FalconCaptureBlocked("cannot inspect candidate container")
+        return Snapshot("", "", info["Image"], "", 0.0, method="transplant",
+                        base_image_id=info["Image"], clone_config=_clone_config(info))
+
     async def _ensure_unpaused(self) -> None:
         info = await self.inspect(self.container)
         if info is not None and info.get("State", {}).get("Paused"):
@@ -1127,7 +1201,8 @@ class FalconSandbox:
         files = _probe_files(self.work_dir, probe_files) if probe_files else []
         identity: list[str] = []
         if transplant:
-            files += _prune_files(snapshot.prune_manifest)
+            if snapshot.archive_path:
+                files += _prune_files(snapshot.prune_manifest)
             identity = [a for e in snapshot.clone_config["env"] for a in ("-e", e)]
             if snapshot.clone_config["user"]:
                 identity += ["-u", snapshot.clone_config["user"]]
@@ -1152,7 +1227,7 @@ class FalconSandbox:
         r = await self.cli.run("start", entry.name, timeout=min(remaining(), 30))
         if not r.ok:
             return fail(f"clone start failed: {r.err()}")
-        if transplant:
+        if transplant and snapshot.archive_path:
             r = await self.cli.run("exec", "-u", "0", entry.name, "bash", "--noprofile", "--norc",
                                    f"{EXEC_DIR}/prune.sh", timeout=min(remaining(), 30))
             if not r.ok:

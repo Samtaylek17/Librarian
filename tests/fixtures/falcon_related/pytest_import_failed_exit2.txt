@@ -1,0 +1,15 @@
+
+==================================== ERRORS ====================================
+___________ ERROR collecting test/unittests/client/build/zz_test.py ____________
+ImportError while importing test module '/testbed/test/unittests/client/build/zz_test.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/local/lib/python3.6/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+test/unittests/client/build/zz_test.py:1: in <module>
+    import nope_x
+E   ModuleNotFoundError: No module named 'nope_x'
+=========================== short test summary info ============================
+ERROR test/unittests/client/build/zz_test.py
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 0.08s

@@ -102,7 +102,23 @@ spec [0004](../specs/0004-falcon-executable-diagnosis/index.md) · code in `src/
   - [x] Complete diagnostic path through graph submission, reproduction, one probe, and evidence return (AC-3, AC-4, AC-5, AC-6, AC-12)
   - [ ] Probe observation marker check: drop probes that can't print the marker, prune the graph, `no_observable_probes`, card line, coverage counts, and the working prompt example, proven on one live `falcon_graph` episode (spec [0006](../specs/0004-falcon-executable-diagnosis/0006-probe-observation-marker-check.md), AC-20 to AC-27)
   - [ ] Validation capture by transplant: the transplant with commit fallback is built and ran on live Devstral episodes; still to do are the change time scan in place of `docker diff`, records at schema 5, two live `falcon_graph` episodes on either backbone, and parity mode with the scan check (spec [0007](../specs/0004-falcon-executable-diagnosis/0007-validation-capture-transplant.md), AC-28 to AC-37)
+  - [ ] Related test check: after the agent's own check passes, run up to 10 related existing test files, and start a diagnosis when tests newly fail (spec [0008](../specs/0004-falcon-executable-diagnosis/0008-related-test-check.md), AC-38 to AC-55)
+    - [x] Working check on pytest repos: file selection, runs on the patch and the original code, round start, agent message, and records at schema 6 (AC-38, AC-39, AC-41 to AC-47)
+    - [x] Django and sympy runners (AC-40)
+    - [x] Replay of the three recorded patches in real containers, then one live conan and one live sympy `falcon_graph` episode (AC-48, AC-49)
+    - [x] No repeat checks for scratch files, slow test files left out, and the reminder line, before the calibration run (AC-38, AC-39, AC-46, AC-51 to AC-54)
+    - [x] Report labels each new failure as real, outdated, or unscored, and counts real failures missed by selection, before the calibration run (AC-50, AC-55)
+    - [ ] Calibration report on the 10 calibration tasks, once that list is frozen (AC-50)
   - [ ] Bounded branching, replay, prose and ranked arms, and calibration producer (AC-1, AC-2, AC-4, AC-6, AC-7, AC-8, AC-12)
+    - [x] Ranked arm `falcon`: separation per estimated second, ties by declared order, the zero separation stop, scores and estimate sources on every step (AC-4, AC-8)
+    - [x] Frozen cost table: loading with digest check, 60 s cold start below five executions, and the producer `analysis/falcon_calibration.py` (AC-8)
+    - [x] Replay from records with `analysis/falcon_replay.py`, for both graph policies (AC-7)
+    - [x] Prose arm `falcon_prose`: one request, text card, decline, no reproduction or probes; records at schema 9 (AC-1, AC-3). This free text version is replaced by spec 0009, below
+    - [ ] One live `falcon` episode on a SWE-bench Live task, then replay of its rounds; the live `falcon_prose` episode waits for spec 0009's prose rework (AC-6, AC-7, AC-12)
+  - [ ] Development tasks and prose contract (spec [0009](../specs/0004-falcon-executable-diagnosis/0009-dev-tasks-prose-contract.md), AC-56 to AC-67)
+    - [x] Prose arm on the graph prompt: same prompt and tool, graph shown as text and never run, ordered card (AC-56 to AC-60)
+    - [ ] Development task draw: exclusions, Verified proportional quotas, hash order, gold check on the episode image, moves, check log, manifest (AC-61 to AC-66)
+    - [x] Running development tasks from the snapshot file and by image digest (AC-67)
   - [ ] Pinned inputs, separate calibration and scored development tasks, and component comparisons (AC-8, AC-9, AC-10, AC-12)
   - [ ] Paired analyzer, frozen pilot, and conditional continuation to 500 tasks (AC-9, AC-10, AC-11, AC-12)
 - [ ] Verify it: `/check verify FALCON executable diagnosis`
@@ -160,6 +176,7 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Other efficiency arms**: a command ledger, observation compression, and short return cards, already reviewed in `docs/agent-efficiency-review.md`.
 - **FALCON extensions (from spec 0004)**: learned downstream repair savings, cross task diagnostic memory, and model mixtures remain outside the first executable diagnosis experiment. An inconclusive accuracy result needs a separately designed follow up study.
 - **FALCON capture follow ups (from spec 0007)**: reusing a snapshot across validations with identical fingerprints, only if measured counts show capture still matters.
+- **FALCON related test follow ups (from spec 0008)**: resolving relative imports when choosing test files, only if the calibration report shows missed files.
 
 ## Legend
 

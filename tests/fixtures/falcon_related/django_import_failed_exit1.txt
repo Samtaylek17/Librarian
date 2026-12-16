@@ -1,0 +1,21 @@
+E
+======================================================================
+ERROR: test_dateparse (unittest.loader._FailedTest.test_dateparse)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_dateparse
+Traceback (most recent call last):
+  File "/opt/miniconda3/envs/testbed/lib/python3.11/unittest/loader.py", line 162, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/testbed/tests/utils_tests/test_dateparse.py", line 1, in <module>
+    import nope_x
+ModuleNotFoundError: No module named 'nope_x'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+Testing against Django installed in '/testbed/django'
+Found 1 test(s).
+System check identified no issues (0 silenced).

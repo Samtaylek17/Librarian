@@ -1,12 +1,19 @@
 """FALCON runner (spec 0004): Caveman BOAD Librarian plus isolated validation.
 
-This milestone delivers the ``validation`` mode (registry key
-``falcon_validation``): the orchestrator gains ``validate_patch``, which
-captures the candidate container, runs explicit setup and the validation
-command in a disposable sibling container, classifies the result with a
-named adapter, and records deterministic round eligibility. No diagnosis
-runs in this mode; an eligible failure reserves a round that is recorded
-as declined, so uptake and allowance semantics match the later arms.
+Every mode gives ``validate_patch`` to the orchestrator and the ordinary
+issue analyzer: it captures the candidate container, runs explicit setup and
+the validation command in a disposable sibling container, classifies the
+result with a named adapter, and records deterministic round eligibility.
+What an eligible failure then gets depends on the mode, fixed by the
+registry key:
+
+- ``validation`` (``falcon_validation``): no diagnosis; the reserved round is
+  recorded as declined, so uptake and allowance semantics match the others.
+- ``prose`` (``falcon_prose``): the graph arms' request and checks, but the
+  accepted graph is returned as text and never run (spec 0009).
+- ``fixed`` (``falcon_graph``): an executable graph, fixed probe order.
+- ``ranked`` (``falcon``): the same graph, separation per estimated second,
+  with the zero separation stop.
 
 The original control's prompts and tools are untouched: this runner only
 uses the no-op hooks on :class:`BOADLibrarianMASRunner`.
@@ -19,8 +26,11 @@ import hashlib
 import json
 from collections import Counter
 import logging
+import os
 import tempfile
 import time
+import uuid
+from functools import cached_property
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -37,6 +47,7 @@ from eval_pipeline.agents.execution.falcon_sandbox import (
     Snapshot,
     FalconQuarantine,
     FalconSandbox,
+    IsolatedResult,
     LedgerEntry,
     new_episode_id,
     settle,
@@ -47,18 +58,40 @@ from eval_pipeline.agents.mas.boad_librarian import (
 )
 from eval_pipeline.agents.runtime import CreateMode
 from eval_pipeline.agents.runtime.agent_registry import current_agent_id
+from eval_pipeline.agents.runtime.falcon_calibration import CostEstimates
 from eval_pipeline.agents.runtime.falcon_graph import (
     POLICY_FIXED,
+    POLICY_RANKED,
     Graph,
     GraphRejected,
     Traversal,
     build_context,
     dependency_manifest,
     evidence_card,
+    prose_card,
     instrumentation_plan,
     parse_observation,
     parse_submission,
     verified_spans,
+)
+from eval_pipeline.agents.runtime.falcon_related import (
+    OUTDATED_NOTE,
+    RELATED_TESTS_REMINDER,
+    RELATED_TESTS_TEMPLATE,
+    CountedFiles,
+    FileRun,
+    SlowFiles,
+    batch_script,
+    check_record,
+    check_seconds,
+    detect_runner,
+    failure_block,
+    file_command,
+    new_failures,
+    parse_batch,
+    render_message,
+    render_reminder,
+    select_files,
 )
 from eval_pipeline.agents.runtime.safe_run import safe_runner_run
 from eval_pipeline.agents.runtime.falcon import (
@@ -71,6 +104,7 @@ from eval_pipeline.agents.runtime.falcon import (
     GateDecision,
     ReadProvenance,
     RoundAllowance,
+    RoundTrigger,
     ValidationEvent,
     Workspace,
     classify,
@@ -81,9 +115,9 @@ from eval_pipeline.agents.runtime.falcon import (
 
 logger = logging.getLogger(__name__)
 
-IMPLEMENTED_MODES = ("validation", "fixed")
-DIAGNOSTIC_MODES = ("fixed",)
-POLICIES = {"fixed": POLICY_FIXED}
+DIAGNOSTIC_MODES = ("prose", "fixed", "ranked")
+GRAPH_MODES = ("fixed", "ranked")
+POLICIES = {"prose": None, "fixed": POLICY_FIXED, "ranked": POLICY_RANKED}
 
 # Frozen instruction block (spec 0004): role neutral, appended to the
 # orchestrator's and the ordinary issue analyzer's system prompts before the
@@ -157,6 +191,15 @@ class FalconConfig(BOADLibrarianConfig):
     falcon_artifact_dir: str = "falcon"
 
 
+# Parity mode (spec 0007): every validation also runs through the commit path
+# and ``docker diff``. Such an episode never counts for energy or scores.
+PARITY_ENV = "FALCON_CAPTURE_PARITY"
+
+
+def capture_parity_enabled() -> bool:
+    return os.environ.get(PARITY_ENV) == "1"
+
+
 class _EpisodeState:
     def __init__(self, *, mode: str, limits: FalconLimits, sandbox: FalconSandbox,
                  artifact_dir: Path, deadline: float, bash_timeout: float,
@@ -184,14 +227,30 @@ class _EpisodeState:
         self.gate_decisions: list[GateDecision] = []
         self.withheld_call_ids: set[str] = set()
         self.instruction_digests: dict[str, str] = {}
+        self.capture_parity = capture_parity_enabled()
+        # Ranked arm only: the cost estimates every round used (spec 0004,
+        # "Fixed limits and policy"); null in the other arms.
+        self.calibration: dict[str, Any] | None = None
+        # Spec 0008: the original code never changes, so each test file's
+        # recognized result on it is kept for the episode.
+        self.original_runs: dict[str, FileRun] = {}
+        self.slow_files = SlowFiles()
+
+    @cached_property
+    def counted(self) -> CountedFiles:
+        """Which files the related check looks at, fixed by ``initial``."""
+        return CountedFiles(self.initial)
 
     def to_dict(self) -> dict[str, Any]:
         eligible = [v for v in self.validations if (v.trigger or {}).get("eligible")]
+        checks = [v.related_check for v in self.validations if v.related_check]
         return {
             "schema_version": SCHEMA_VERSION,
             "episode_id": self.episode_id,
             "mode": self.mode,
+            "capture_parity": self.capture_parity,
             "limits": asdict(self.limits),
+            "calibration": self.calibration,
             "initial": {
                 "repair_fingerprint": self.initial.repair_fingerprint if self.initial else None,
                 "freshness_digest": self.initial.freshness_digest if self.initial else None,
@@ -220,6 +279,9 @@ class _EpisodeState:
                 "submits_withheld": sum(g.decision == "withheld" for g in self.gate_decisions),
                 # Spec 0006: how often the model misses the observation contract.
                 "probes_dropped": sum(len(r.dropped_probes) for r in self.rounds),
+                # Spec 0009, AC-59: prose cards cut at the cap, read per arm.
+                "prose_cards_truncated": sum(bool(r.prose and r.prose.get("truncated"))
+                                             for r in self.rounds),
                 "rounds_by_terminal_reason": dict(sorted(Counter(
                     _reason_key(r.terminal_reason) for r in self.rounds if r.terminal_reason
                 ).items())),
@@ -234,6 +296,23 @@ class _EpisodeState:
                     + sum((x or {}).get("clone_prepare_seconds") or 0.0 for r in self.rounds
                           for x in (r.reproduction, *r.probe_results))
                 ),
+                **({
+                    "parity_comparisons": dict(sorted(Counter(
+                        v.parity["comparison"] for v in self.validations if v.parity).items())),
+                    "parity_scan_checks": dict(sorted(Counter(
+                        v.parity["scan_check"] for v in self.validations if v.parity).items())),
+                } if self.capture_parity else {}),
+                # Spec 0008: the related test check, and what opened each round.
+                "related_checks": {
+                    "completed": sum(c["status"] == "completed" for c in checks),
+                    "skipped": dict(sorted(Counter(
+                        c["skip_reason"] for c in checks if c["status"] == "skipped").items())),
+                    "errors": sum(c["status"] == "error" for c in checks),
+                    "with_new_failures": sum(bool(c["new_failures"]) for c in checks),
+                    "seconds_total": sum(c["total_seconds"] or 0.0 for c in checks),
+                },
+                "rounds_by_trigger_source": dict(sorted(Counter(
+                    r.trigger_source for r in self.rounds).items())),
                 "probe_unknown_reasons": dict(sorted(Counter(
                     _unknown_key(x.get("error_reason")) for r in self.rounds
                     for x in r.probe_results if x.get("status") == "unknown"
@@ -277,11 +356,11 @@ class FalconMASRunner(BOADLibrarianMASRunner):
         super()._post_init(kwargs)
         if self.falcon_mode not in FALCON_MODES:
             raise ValueError(f"unknown falcon_mode {self.falcon_mode!r}")
-        if self.falcon_mode not in IMPLEMENTED_MODES:
-            raise NotImplementedError(
-                f"falcon_mode={self.falcon_mode!r} is not built yet (spec 0004 milestones 2-3)"
-            )
         self.falcon_limits_resolved = FalconLimits.from_overrides(self.falcon_limits)
+        # Only the ranked policy reads estimates. A missing path selects the
+        # cold start for every family, recorded on each round.
+        self.falcon_estimates = (CostEstimates.load(self.falcon_calibration_path)
+                                 if self.falcon_mode == "ranked" else None)
         self._falcon: _EpisodeState | None = None
         self._run_started: float | None = None
         self._instruction = ""
@@ -330,7 +409,13 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             bash_timeout=float(runtime.bash_timeout),
             max_observation_length=int(runtime.max_observation_length),
         )
+        if self.falcon_estimates is not None:
+            st.calibration = self.falcon_estimates.to_dict()
+        st.instruction_digests["related_tests_message"] = _digest(RELATED_TESTS_TEMPLATE)
+        st.instruction_digests["related_tests_reminder"] = _digest(RELATED_TESTS_REMINDER)
         print(f"[{self.label}] FALCON mode={st.mode} episode={st.episode_id} artifacts={st.artifact_dir}")
+        if st.capture_parity:
+            print(f"[{self.label}] FALCON capture parity is on: not for energy, calibration, or scores")
         t0 = time.monotonic()
         try:
             data = await sandbox.read_workspace()
@@ -471,8 +556,10 @@ class FalconMASRunner(BOADLibrarianMASRunner):
         if problems:
             st.cleanup_problems.extend(problems)
             st.quarantine = st.quarantine or "; ".join(problems)
-        if st.quarantine:
-            self._episode_window_invalid = ["falcon_quarantine"]
+        invalid = (["falcon_capture_parity"] if st.capture_parity else []) + (
+            ["falcon_quarantine"] if st.quarantine else [])
+        if invalid:
+            self._episode_window_invalid = invalid
         self._persist()
 
     # ── ordinary tools under the episode lock ────────────────────────────
@@ -535,10 +622,16 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             try:
                 await self._run_validation(st, ev, t0)
             except FalconQuarantine as e:
-                ev.state, ev.status, ev.error_reason = "quarantined", "resource_error", str(e)
+                ev.state = "quarantined"
+                if (ev.related_check or {}).get("status") != "error":
+                    # A failed related check leaves the validation as it was.
+                    ev.status, ev.error_reason = "resource_error", str(e)
                 st.quarantine = str(e)
                 raise
             finally:
+                if ev.related_check is None:  # every early return
+                    ev.related_check = check_record(ev.check_fingerprint)
+                    self._skip_related(ev.related_check, *self._related_skip_reason(st, ev))
                 ev.elapsed_seconds = time.monotonic() - t0
                 self._persist()
         return self._render(ev, st)
@@ -563,19 +656,26 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             return reject("budget_exhausted", "not enough episode time left for an isolated validation")
 
         sandbox = st.sandbox
-        snapshot = None
+        snapshot = reference = None
         try:
             try:
                 before = parse_workspace_tar(await sandbox.read_workspace())
                 ev.repair_fingerprint = before.repair_fingerprint
+                ev.check_fingerprint = st.counted.fingerprint(before)
                 ev.freshness_digest = before.freshness_digest
                 cap_t = min(lim.snapshot_seconds, op_deadline - reserve - time.monotonic())
                 snapshot = await sandbox.capture(timeout=cap_t)
             except FalconCaptureBlocked as e:
                 return self._capture_blocked(ev, e)
             self._record_capture(ev, snapshot)
+            if st.capture_parity:
+                t_parity = time.monotonic()
+                reference = await self._parity_capture(sandbox, ev, snapshot)
+                op_deadline = min(op_deadline + time.monotonic() - t_parity, st.deadline)
             if not await self._candidate_unchanged(sandbox, ev):
+                self._void_parity(ev, "candidate changed during capture")
                 return
+            budget = op_deadline - reserve - time.monotonic()
 
             async def validate(snap: Snapshot):
                 res = await sandbox.run_isolated(
@@ -636,16 +736,31 @@ class FalconMASRunner(BOADLibrarianMASRunner):
                 ev.candidate_stable = after.freshness_digest == ev.freshness_digest
                 if ev.status == "completed" and not ev.candidate_stable:
                     ev.status, ev.error_reason = "invalidated", "candidate changed during validation"
-            decision = self._decide_round(st, ev)
+            if reference is not None:
+                if snapshot.method != "transplant":
+                    ev.parity["void_reason"] = f"capture fell back: {snapshot.fallback_reason}"
+                elif ev.candidate_stable is False:
+                    self._void_parity(ev, "candidate changed during validation")
+                else:
+                    await self._parity_compare(st, ev, res, reference, budget)
+                done, reference = reference, None
+                await settle(self._release_snapshot(sandbox, done))
+            trigger = RoundTrigger.from_validation(ev)
+            decision = self._decide_round(st, ev, trigger)
+            related = await self._related_check(st, ev, before, snapshot)
+            if related is not None:
+                trigger, decision = related, self._decide_round(st, ev, related)
             if decision.eligible and st.mode in DIAGNOSTIC_MODES:
                 # The round runs synchronously inside this tool call and
                 # keeps the prevalidation snapshot until it ends.
-                rnd = self._open_round(st, ev, snapshot, decision.round_number)
-                await self._run_round(st, ev, rnd, snapshot, before)
+                rnd = self._open_round(st, ev, trigger, snapshot, decision.round_number)
+                await self._run_round(st, ev, trigger, rnd, snapshot, before)
         except FalconCaptureBlocked as e:
             # A failed read of the live candidate after capture.
             ev.status, ev.error_reason = "resource_error", str(e)
         finally:
+            if reference is not None:
+                await settle(self._release_snapshot(sandbox, reference))
             if snapshot is not None:
                 entry = await settle(self._release_snapshot(sandbox, snapshot))
                 rnd = self._round_for(st, ev)
@@ -655,7 +770,249 @@ class FalconMASRunner(BOADLibrarianMASRunner):
                 ev.state = "resources_released"
 
         if ev.trigger is None:
-            self._decide_round(st, ev)
+            self._decide_round(st, ev, RoundTrigger.from_validation(ev))
+
+    # ── related test check (spec 0008) ───────────────────────────────────
+    @staticmethod
+    def _related_skip_reason(st: _EpisodeState, ev: ValidationEvent) -> tuple[str | None, ValidationEvent | None]:
+        """The first reason that needs no file selection, and the matched
+        validation for ``already_checked``."""
+        if st.limits.related_check_seconds <= 0:
+            return "disabled", None
+        if ev.status != "completed" or (ev.classification or {}).get("status") != "passed":
+            return "validation_not_passed", None
+        if ev.clone_source_stable is not True:
+            return "clone_source_changed", None
+        if st.capture_parity:
+            return "parity_mode", None
+        if st.initial is None or ev.check_fingerprint == st.counted.initial_fingerprint:
+            return "unchanged_source", None
+        for v in st.validations:
+            if (v.check_fingerprint == ev.check_fingerprint
+                    and (v.related_check or {}).get("status") == "completed"):
+                return "already_checked", v
+        return None, None
+
+    @staticmethod
+    def _skip_related(rec: dict[str, Any], reason: str | None, matched: ValidationEvent | None = None) -> None:
+        rec.update(status="skipped", skip_reason=reason)
+        if matched is not None:
+            rec["matched_validation_id"] = matched.validation_id
+            found = len(matched.related_check["new_failures"])
+            if found:
+                rec["message"] = render_reminder(matched.validation_id, found)
+
+    async def _related_check(self, st: _EpisodeState, ev: ValidationEvent, before: Workspace,
+                             snapshot: Snapshot) -> RoundTrigger | None:
+        """Run related existing tests after a passed validation. Returns a
+        trigger when tests newly fail. An error is recorded and never changes
+        the validation; only a failed cleanup or a cancellation goes on."""
+        t0 = time.monotonic()
+        reason, matched = self._related_skip_reason(st, ev)
+        rec = check_record(ev.check_fingerprint)
+        if reason is not None:
+            self._skip_related(rec, reason, matched)
+            ev.related_check = rec
+            return None
+        ev.related_check = rec
+        try:
+            return await self._compare_related(st, ev, rec, before, snapshot, t0)
+        except (asyncio.CancelledError, FalconQuarantine) as e:
+            rec.update(status="error", error=f"{type(e).__name__}: {e}"[:500])
+            raise
+        except Exception as e:  # noqa: BLE001 — recorded; the validation stands
+            logger.warning("FALCON related test check failed: %s", e)
+            rec.update(status="error", error=f"{type(e).__name__}: {e}"[:500], new_failures=[], message=None)
+            return None
+        finally:
+            rec["total_seconds"] = time.monotonic() - t0
+
+    async def _compare_related(self, st: _EpisodeState, ev: ValidationEvent, rec: dict[str, Any],
+                               before: Workspace, snapshot: Snapshot, t0: float) -> RoundTrigger | None:
+        lim, initial = st.limits, st.initial
+        changed = rec["changed_files"] = st.counted.changed(before)
+        rec["ignored_files"] = st.counted.ignored(before)
+        if not changed:
+            return self._skip_related(rec, "no_python_change")
+        runner = rec["runner"] = detect_runner(initial)
+        # Off the event loop: this reads every test file in the repository.
+        matched = await asyncio.to_thread(select_files, initial, before, changed, runner)
+        rec["matched_count"], rec["select_seconds"] = len(matched), time.monotonic() - t0
+        rec["matched_files"] = [{"path": p, "rank": rank} for p, rank in matched]
+        if not matched:
+            return self._skip_related(rec, "no_related_tests")
+        rec["slow_files"] = [p for p, _ in matched if p in st.slow_files]
+        chosen = [m for m in matched if m[0] not in st.slow_files][:lim.related_max_files]
+        if not chosen:
+            return self._skip_related(rec, "only_slow_tests")
+        rec["files"] = [{
+            "path": p, "rank": rank, "patch_result": "not_run", "patch_seconds": None,
+            "patch_limit": None, "original_result": None, "original_seconds": None, "original_limit": None,
+            "original_reused": False, "new_failures": [],
+        } for p, rank in chosen]
+        if st.deadline - time.monotonic() < check_seconds(lim) + lim.round_seconds:
+            return self._skip_related(rec, "insufficient_time")
+
+        deadline = t0 + check_seconds(lim) - lim.cleanup_reserve_seconds
+        clock = round(lim.related_check_seconds * 1000)
+        rec["clone_prepare_seconds"] = 0.0
+
+        async def run(side: str, snap: Snapshot, paths: list[str], ms: int, **kw: Any):
+            res, runs, left = await self._run_batch(
+                st, snap, runner, paths, clock_ms=ms, hold=side == "patch", deadline=deadline,
+                purpose="related_tests" if side == "patch" else "related_baseline", **kw)
+            rec["operation_ids"].append(res.op_id)
+            rec["clone_prepare_seconds"] += res.clone_prepare_seconds or 0.0
+            rec["output"][side] = {"stdout": res.stdout.to_dict(), "stderr": res.stderr.to_dict()}
+            if left is None:
+                left = ms - round(sum(r.seconds or 0.0 for r in runs) * 1000)
+            rec["test_seconds"] = (clock - left) / 1000
+            return res, runs, left
+
+        res, patch_runs, left = await run("patch", snapshot, [p for p, _ in chosen], clock)
+        for row, r in zip(rec["files"], patch_runs):
+            row.update(patch_result=r.result, patch_seconds=r.seconds, patch_limit=r.limit)
+        if res.status != "completed":
+            raise RuntimeError(f"patch run {res.status}: {res.error or res.reason or ', '.join(res.leftover)}")
+
+        failed = [r for r in patch_runs if r.failed]
+        todo = [r.path for r in failed if r.path not in st.original_runs]
+        original = {r.path: st.original_runs[r.path] for r in failed if r.path in st.original_runs}
+        reused = set(original)
+        if todo:
+            res, runs, _ = await run("original", await st.sandbox.original_snapshot(), todo, left,
+                                     read_workspace_after=True)
+            if res.status != "completed":
+                rec["original_error"] = f"original run {res.status}: {res.error or res.reason}"
+            elif parse_workspace_tar(res.workspace_tar).repair_fingerprint != initial.repair_fingerprint:
+                rec["original_error"] = "baseline_mismatch"
+            else:
+                original.update({r.path: r for r in runs})
+                st.original_runs.update({r.path: r for r in runs if r.recognized})
+
+        fresh: list[tuple[FileRun, list[str]]] = []
+        for row, r in zip(rec["files"], patch_runs):
+            base = original.get(r.path)
+            if base is not None:
+                row.update(original_result=base.result, original_seconds=base.seconds,
+                           original_limit=base.limit, original_reused=r.path in reused)
+            source = initial.contents[r.path].decode(errors="replace") if r.path in changed else None
+            row["new_failures"] = new_failures(r, base, runner=runner, original_source=source)
+            if row["new_failures"]:
+                fresh.append((r, row["new_failures"]))
+        if not fresh:
+            self._complete_related(st, rec, [*patch_runs, *original.values()])
+            return None
+        ids = rec["new_failures"] = [i for _, new in fresh for i in new]
+        commands = [file_command(runner, r.path) for r, _ in fresh]
+        first, first_new = fresh[0]
+        rec["message"] = render_message(ids, command=commands[0], cap_bytes=lim.related_message_bytes,
+                                        block=failure_block(runner, first, first_new[0]))
+        self._complete_related(st, rec, [*patch_runs, *original.values()])
+        return RoundTrigger(
+            source="related_tests", kind=runner, command="\n".join(commands), setup_command="",
+            output="\n".join(r.output for r, _ in fresh), exit_status=first.exit_status,
+            classification={"status": "failed", "adapter": runner, "reason": f"{len(ids)} new failure(s)",
+                            "signature": [[i] for i in ids]},
+            failing_ids=tuple(ids), failed_files=tuple(r.path for r in failed),
+        )
+
+    @staticmethod
+    def _complete_related(st: _EpisodeState, rec: dict[str, Any], runs: list[FileRun]) -> None:
+        """Only a completed check counts its timeouts. ``runs`` holds original
+        code runs only when their clone was accepted; kept results are never
+        timeouts, so none is counted twice."""
+        st.slow_files.add(runs, round(st.limits.related_file_seconds * 1000))
+        rec["status"] = "completed"
+
+    @staticmethod
+    async def _run_batch(st: _EpisodeState, snapshot: Snapshot, runner: str, paths: list[str], *,
+                         clock_ms: int, hold: bool, deadline: float, purpose: str, **kw: Any):
+        """Run test files one by one in one clone, on one clock. The clone's
+        hard stop is the startup limit plus that clock (and the second
+        ``timeout`` may add), within ``deadline``."""
+        lim, token = st.limits, f"falcon-{uuid.uuid4().hex}"
+        res = await st.sandbox.run_isolated(
+            snapshot, setup="", command=batch_script(
+                runner, paths, token=token, clock_ms=clock_ms, hold=hold,
+                file_ms=round(lim.related_file_seconds * 1000)),
+            deadline=min(time.monotonic() + lim.setup_seconds + clock_ms / 1000 + 1, deadline),
+            setup_seconds=lim.setup_seconds, purpose=purpose, **kw)
+        runs, left = parse_batch(res.stdout.classification_text(), token=token, runner=runner, paths=paths)
+        return res, runs, left
+
+    # ── capture parity (spec 0007, AC-35 and AC-37) ──────────────────────
+    @staticmethod
+    def _void_parity(ev: ValidationEvent, reason: str) -> None:
+        """A changed candidate voids the result and the scan comparison."""
+        if ev.parity is not None:
+            ev.parity.update(comparison="void", void_reason=reason,
+                             scan_check="void", scan_void_reason=reason)
+
+    @staticmethod
+    async def _parity_capture(sandbox: FalconSandbox, ev: ValidationEvent,
+                              snapshot: Snapshot) -> Snapshot | None:
+        """Check the scan against ``docker diff``, then commit the same state
+        as the reference. ``void`` means there was nothing to compare."""
+        p = ev.parity = {
+            "comparison": "void", "void_reason": None,
+            "transplant": None, "commit": None, "commit_rerun": None,
+            "scan_check": "void", "scan_void_reason": None, "scan_missed": [],
+            "deletions_kept": [], "scan_extra_count": None,
+            "diff_seconds": None, "commit_seconds": None,
+        }
+        if snapshot.method != "transplant":
+            p["void_reason"] = p["scan_void_reason"] = f"capture fell back: {snapshot.fallback_reason}"
+            return None
+        p.update(await sandbox.compare_with_diff(snapshot))
+        try:
+            reference = await sandbox.capture_reference()
+        except FalconCaptureBlocked as e:
+            p["void_reason"] = f"commit failed: {e}"
+            return None
+        p["commit_seconds"] = reference.capture_seconds
+        ev.resource_operation_ids.append(reference.op_id)
+        return reference
+
+    async def _parity_compare(self, st: _EpisodeState, ev: ValidationEvent, transplant: IsolatedResult,
+                              reference: Snapshot, budget: float) -> None:
+        """Run the command in a commit clone and compare, with the commit as
+        the reference. A mismatch runs the commit clone once more: two commit
+        runs that disagree mean the command itself is flaky."""
+        p, reserve = ev.parity, st.limits.cleanup_reserve_seconds
+
+        def observe(res: IsolatedResult) -> dict[str, Any]:
+            cls = None
+            if res.status == "completed":
+                cls = asdict(classify(ev.kind, res.exit_status, res.classification_text(), ev.failure_marker))
+            return {"status": res.status, "exit_status": res.exit_status,
+                    "setup_status": res.setup_status, "classification": cls}
+
+        async def run_commit() -> dict[str, Any] | None:
+            deadline = min(time.monotonic() + budget, st.deadline - reserve)
+            short = deadline - time.monotonic() < budget - 1
+            res = await st.sandbox.run_isolated(
+                reference, setup=ev.setup_command, command=ev.command, deadline=deadline,
+                setup_seconds=st.limits.setup_seconds, purpose="parity", read_workspace_after=True)
+            ev.resource_operation_ids.append(res.op_id)
+            if res.status == "resource_error":
+                p["void_reason"] = f"commit clone failed: {res.error}"
+            elif short and res.status in ("timeout", "setup_timeout", "environment_failed"):
+                p["void_reason"] = "not enough episode time for the commit clone"
+            else:
+                return observe(res)
+            return None
+
+        p["transplant"] = observe(transplant)
+        p["commit"] = await run_commit()
+        if p["commit"] is None:
+            return
+        if p["transplant"] == p["commit"]:
+            p["comparison"] = "pass"
+            return
+        p["commit_rerun"] = await run_commit()
+        if p["commit_rerun"] is not None:
+            p["comparison"] = "fail" if p["commit_rerun"] == p["commit"] else "flaky"
 
     @staticmethod
     async def _release_snapshot(sandbox: FalconSandbox, snapshot: Snapshot) -> LedgerEntry:
@@ -689,11 +1046,11 @@ class FalconMASRunner(BOADLibrarianMASRunner):
         ev.error_reason, ev.candidate_stable = "candidate changed during capture", False
         return False
 
-    def _decide_round(self, st: _EpisodeState, ev: ValidationEvent):
-        decision = st.allowance.decide(ev)
+    def _decide_round(self, st: _EpisodeState, ev: ValidationEvent, trigger: RoundTrigger):
+        decision = st.allowance.decide(ev, trigger)
         ev.trigger = asdict(decision)
         if decision.eligible and st.mode not in DIAGNOSTIC_MODES:
-            self._record_declined_round(st, ev, decision.round_number)
+            self._record_declined_round(st, ev, trigger, decision.round_number)
         return decision
 
     @staticmethod
@@ -769,23 +1126,27 @@ class FalconMASRunner(BOADLibrarianMASRunner):
         rnd.generation["error"] = error
         return (subs[0] if subs and error is None else None), error
 
-    def _open_round(self, st: _EpisodeState, ev: ValidationEvent, snapshot: Snapshot,
-                    number: int) -> DiagnosticRound:
+    def _open_round(self, st: _EpisodeState, ev: ValidationEvent, trigger: RoundTrigger,
+                    snapshot: Snapshot, number: int) -> DiagnosticRound:
         rnd = DiagnosticRound(
             round_id=f"{st.episode_id}-r{number}", round_number=number,
             validation_id=ev.validation_id, source_fingerprint=ev.repair_fingerprint or "",
             filesystem_fingerprint=snapshot.digest, state="eligible",
             policy_id=POLICIES[st.mode], calibration_digest=None, limits=asdict(st.limits),
-            caller_role=ev.caller_role,
+            caller_role=ev.caller_role, trigger_source=trigger.source,
+            failing_ids=list(trigger.failing_ids),
         )
+        if self.falcon_estimates is not None:
+            rnd.calibration_digest = self.falcon_estimates.digest
+            rnd.estimates = self.falcon_estimates.to_dict()
         st.rounds.append(rnd)
         return rnd
 
     def _end_round(self, rnd: DiagnosticRound, state: str, reason: str) -> None:
         rnd.state, rnd.terminal_reason, rnd.ended_at = state, reason, time.time()
 
-    async def _run_round(self, st: _EpisodeState, ev: ValidationEvent, rnd: DiagnosticRound,
-                         snapshot: Snapshot, before: Workspace) -> None:
+    async def _run_round(self, st: _EpisodeState, ev: ValidationEvent, trigger: RoundTrigger,
+                         rnd: DiagnosticRound, snapshot: Snapshot, before: Workspace) -> None:
         lim = st.limits
         reserve = lim.cleanup_reserve_seconds
         t_round = time.monotonic()
@@ -798,7 +1159,7 @@ class FalconMASRunner(BOADLibrarianMASRunner):
         trav: Traversal | None = None
         try:
             rnd.state = "generating"
-            ctx = self._diagnostic_context(st, ev, before)
+            ctx = self._diagnostic_context(st, ev, trigger, before)
             rnd.context_digest, rnd.context_omissions = ctx.digest, ctx.omissions
             (st.artifact_dir / f"{rnd.round_id}_context.txt").write_text(ctx.text)
             if left() <= 0:
@@ -828,10 +1189,17 @@ class FalconMASRunner(BOADLibrarianMASRunner):
                 p.id: [asdict(d) for d in dependency_manifest(p, before)] for p in graph.probes
             }
             rnd.state = "graph_validated"
+            if st.mode == "prose":
+                # Spec 0009, AC-57: never run; no reproduction, probe, or clone.
+                await self._check_round_fresh(st, ev, rnd, before)
+                if rnd.state != "invalidated":
+                    self._end_round(rnd, "completed", "prose_returned")
+                return
 
             if left() < lim.reproduction_seconds:
                 return self._end_round(rnd, "budget_exhausted", "no_time_for_reproduction")
-            same = await self._reproduce(st, ev, rnd, snapshot, deadline)
+            reproduce = self._reproduce_related if trigger.source == "related_tests" else self._reproduce
+            same = await reproduce(st, ev, trigger, rnd, snapshot, deadline)
             if not same:
                 return self._end_round(rnd, "declined", "nonreproducible")
             rnd.state = "reproduction_checked"
@@ -840,7 +1208,13 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             trav = Traversal.start(graph)
             executed = 0
             while trav.terminal is None:
-                pid = trav.select_fixed()
+                scores = None
+                if st.mode == "ranked":
+                    pid, scores = trav.select_ranked(self.falcon_estimates.estimate)
+                    if trav.terminal is not None:
+                        break  # every candidate scored zero: abstain
+                else:
+                    pid = trav.select_fixed()
                 if pid is None:
                     trav.end("frontier_exhausted")
                     break
@@ -850,10 +1224,10 @@ class FalconMASRunner(BOADLibrarianMASRunner):
                 if left() < lim.probe_seconds:
                     trav.end("budget_exhausted")
                     break
-                result = await self._execute_probe(st, ev, rnd, snapshot, graph, pid, before, deadline)
+                result = await self._execute_probe(st, trigger, rnd, snapshot, graph, pid, before, deadline)
                 executed += 1
                 trav.observe(pid, result.get("observation"),
-                             budget_left=lim.probe_executions_per_round - executed)
+                             budget_left=lim.probe_executions_per_round - executed, scores=scores)
             rnd.traversal = [asdict(step) for step in trav.steps]
             rnd.surviving_hypotheses = list(trav.surviving)
             if trav.terminal == "budget_exhausted":
@@ -861,14 +1235,7 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             else:
                 self._end_round(rnd, trav.outcome, trav.terminal)
 
-            # Evidence is returned only for the source it was observed on.
-            now = parse_workspace_tar(await st.sandbox.read_workspace())
-            fresh = (now.repair_fingerprint == ev.repair_fingerprint
-                     and now.freshness_digest == before.freshness_digest)
-            rnd.freshness = {"repair_fingerprint": now.repair_fingerprint,
-                             "freshness_digest": now.freshness_digest, "fresh": fresh}
-            if not fresh:
-                self._end_round(rnd, "invalidated", "candidate_changed")
+            await self._check_round_fresh(st, ev, rnd, before)
         except asyncio.CancelledError:
             self._end_round(rnd, "cancelled", "parent_cancelled")
             raise
@@ -882,27 +1249,55 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             rnd.costs["round_seconds"] = time.monotonic() - t_round
             if trav is not None and not rnd.traversal:
                 rnd.traversal = [asdict(step) for step in trav.steps]
-            rnd.evidence_card = evidence_card(
+            card_args = dict(
                 round_id=rnd.round_id, validation_id=ev.validation_id,
                 terminal_state=rnd.state, terminal_reason=rnd.terminal_reason or rnd.state,
-                graph=graph if rnd.state in ("completed", "inconclusive") else None,
-                traversal=trav, results=rnd.probe_results,
                 repair_fingerprint=ev.repair_fingerprint or "", snapshot_digest=snapshot.digest,
-                cap_bytes=lim.evidence_card_bytes, artifact=f"{st.artifact_dir}/falcon.json",
+                cap_bytes=lim.evidence_card_bytes,
                 dropped=[d["probe_id"] for d in rnd.dropped_probes],
             )
+            if st.mode == "prose" and graph is not None and rnd.state == "completed":
+                card, truncated = prose_card(
+                    graph=graph, artifact=f"{st.artifact_dir}/{rnd.round_id}_submission.json",
+                    **card_args)
+                rnd.evidence_card = card
+                rnd.prose = {"card_bytes": len(card.encode()), "truncated": truncated}
+            else:
+                rnd.evidence_card = evidence_card(
+                    graph=graph if rnd.state in ("completed", "inconclusive") else None,
+                    traversal=trav, results=rnd.probe_results,
+                    artifact=f"{st.artifact_dir}/falcon.json", **card_args)
             self._persist()
 
-    def _diagnostic_context(self, st: _EpisodeState, ev: ValidationEvent, before: Workspace):
+    async def _check_round_fresh(self, st: _EpisodeState, ev: ValidationEvent, rnd: DiagnosticRound,
+                                 before: Workspace) -> None:
+        """Evidence is returned only for the source it was observed on."""
+        now = parse_workspace_tar(await st.sandbox.read_workspace())
+        fresh = (now.repair_fingerprint == ev.repair_fingerprint
+                 and now.freshness_digest == before.freshness_digest)
+        rnd.freshness = {"repair_fingerprint": now.repair_fingerprint,
+                         "freshness_digest": now.freshness_digest, "fresh": fresh}
+        if not fresh:
+            self._end_round(rnd, "invalidated", "candidate_changed")
+
+    def _diagnostic_context(self, st: _EpisodeState, ev: ValidationEvent, trigger: RoundTrigger,
+                            before: Workspace):
         lim = st.limits
         diff = render_diff(st.initial, before, lim.context_bytes // 2)
         roles = (ev.caller_role, "librarian") if ev.caller_role == "orchestrator" else (ev.caller_role,)
         spans, omitted = verified_spans(st.provenance, before, roles)
-        out = ev.output or {}
-        failure = (out.get("stdout", {}).get("stored", "") + "\n"
-                   + out.get("stderr", {}).get("stored", ""))
+        facts = {"validation_id": ev.validation_id, "kind": trigger.kind, "command": trigger.command,
+                 "setup_command": trigger.setup_command, "failure_marker": ev.failure_marker,
+                 "exit_status": trigger.exit_status, "classification": trigger.classification}
+        extra: dict[str, Any] = {}
+        if trigger.source == "related_tests":
+            # One change can break hundreds of tests: the IDs must not push
+            # the facts over the context cap.
+            facts["classification"] = _excerpt(str(trigger.classification), lim.context_bytes // 8)
+            facts["failure_marker"] = None
+            extra = {"tag": "failed_related_tests", "note": OUTDATED_NOTE + "\n"}
         return build_context(
-            issue=self._instruction, validation=asdict(ev), failure_output=failure,
+            issue=self._instruction, validation=facts, failure_output=trigger.output, **extra,
             diff_text=diff.text, diff_digest=diff.digest,
             repair_fingerprint=ev.repair_fingerprint or "", spans=spans,
             span_omissions=omitted + [{"part": "diff", "path": p, "reason": "diff_cap"}
@@ -910,8 +1305,23 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             cap_bytes=lim.context_bytes,
         )
 
-    async def _reproduce(self, st: _EpisodeState, ev: ValidationEvent, rnd: DiagnosticRound,
-                         snapshot: Snapshot, round_deadline: float) -> bool:
+    async def _reproduce_related(self, st: _EpisodeState, ev: ValidationEvent, trigger: RoundTrigger,
+                                 rnd: DiagnosticRound, snapshot: Snapshot, round_deadline: float) -> bool:
+        """Run the files that failed on the patch once more and keep the new
+        failures that fail again (spec 0008)."""
+        lim = st.limits
+        t0 = time.monotonic()
+        res, runs, _ = await self._run_batch(
+            st, snapshot, trigger.kind, list(trigger.failed_files),
+            clock_ms=round(lim.related_check_seconds * 1000), hold=False, purpose="reproduction",
+            deadline=min(t0 + lim.reproduction_seconds, round_deadline) - lim.cleanup_reserve_seconds)
+        again = {i for r in runs for i in r.failing_ids} if res.status == "completed" else set()
+        rnd.reproduced_ids = [i for i in trigger.failing_ids if i in again]
+        self._record_reproduction(rnd, res, None, bool(rnd.reproduced_ids))
+        return bool(rnd.reproduced_ids)
+
+    async def _reproduce(self, st: _EpisodeState, ev: ValidationEvent, trigger: RoundTrigger,
+                         rnd: DiagnosticRound, snapshot: Snapshot, round_deadline: float) -> bool:
         """Replay the exact validation on a fresh clone of the same snapshot
         and require the same recognized failure signature."""
         lim = st.limits
@@ -927,6 +1337,12 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             cls = asdict(classify(ev.kind, res.exit_status, res.classification_text(), ev.failure_marker))
         same = (cls is not None and cls["status"] == "failed" and first.get("status") == "failed"
                 and cls.get("signature") is not None and cls.get("signature") == first.get("signature"))
+        self._record_reproduction(rnd, res, cls, same)
+        return same
+
+    @staticmethod
+    def _record_reproduction(rnd: DiagnosticRound, res: IsolatedResult, cls: dict[str, Any] | None,
+                             same: bool) -> None:
         rnd.reproduction = {
             "execution_id": f"{rnd.round_id}-x0", "op_id": res.op_id, "status": res.status,
             "exit_status": res.exit_status, "classification": cls, "same_signature": same,
@@ -935,9 +1351,8 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             "seconds": res.elapsed_seconds, "clone_prepare_seconds": res.clone_prepare_seconds,
         }
         rnd.costs["reproduction_seconds"] = res.elapsed_seconds
-        return same
 
-    async def _execute_probe(self, st: _EpisodeState, ev: ValidationEvent, rnd: DiagnosticRound,
+    async def _execute_probe(self, st: _EpisodeState, trigger: RoundTrigger, rnd: DiagnosticRound,
                              snapshot: Snapshot, graph: Graph, pid: str, before: Workspace,
                              round_deadline: float) -> dict[str, Any]:
         lim = st.limits
@@ -951,7 +1366,7 @@ class FalconMASRunner(BOADLibrarianMASRunner):
         n = len(rnd.probe_results) + 1
         t0 = time.monotonic()
         res = await st.sandbox.run_isolated(
-            snapshot, setup=ev.setup_command, command=probe.command,
+            snapshot, setup=trigger.setup_command, command=probe.command,
             deadline=min(t0 + lim.probe_seconds, round_deadline) - lim.cleanup_reserve_seconds,
             setup_seconds=lim.setup_seconds, purpose="probe", probe_files=files,
         )
@@ -987,7 +1402,8 @@ class FalconMASRunner(BOADLibrarianMASRunner):
         self._persist()
         return result
 
-    def _record_declined_round(self, st: _EpisodeState, ev: ValidationEvent, number: int) -> None:
+    def _record_declined_round(self, st: _EpisodeState, ev: ValidationEvent, trigger: RoundTrigger,
+                               number: int) -> None:
         """Validation-only arm: reserve the round exactly as the diagnostic
         arms would, then decline it without diagnosis."""
         now = time.time()
@@ -997,7 +1413,8 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             filesystem_fingerprint=ev.snapshot_digest, state="declined",
             policy_id=None, calibration_digest=None, limits=asdict(st.limits),
             terminal_reason="validation_only_arm",  # cleanup_outcome follows the release
-            started_at=now, ended_at=now,
+            started_at=now, ended_at=now, trigger_source=trigger.source,
+            failing_ids=list(trigger.failing_ids),
         ))
 
     def _render(self, ev: ValidationEvent, st: _EpisodeState) -> str:
@@ -1030,6 +1447,8 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             limit = max(2000, min(st.max_observation_length, 30000))
             lines.append("output:")
             lines.append(_excerpt(text, limit) or "(no output)")
+        if (ev.related_check or {}).get("message"):
+            lines.append(ev.related_check["message"])
         rnd = self._round_for(st, ev)
         if rnd is not None and rnd.evidence_card:
             lines.append(rnd.evidence_card)

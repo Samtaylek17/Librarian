@@ -10,6 +10,7 @@ import pytest
 from eval_pipeline.agents.runtime.falcon import (
     FalconLimits,
     RoundAllowance,
+    RoundTrigger,
     ValidationEvent,
     classify,
     is_source_path,
@@ -209,17 +210,21 @@ def _event(fp: str, *, status="completed", verdict="failed", stable=True, clone=
     return ev
 
 
+def _decide(allow: RoundAllowance, ev: ValidationEvent):
+    return allow.decide(ev, RoundTrigger.from_validation(ev))
+
+
 def test_round_allowance_sequence():
     allow = RoundAllowance("initial", max_rounds=2)
     # Initial reproduction against unchanged source: no round.
-    assert allow.decide(_event("initial")).reason == "unchanged_from_initial_source"
-    first = allow.decide(_event("patch1"))
+    assert _decide(allow, _event("initial")).reason == "unchanged_from_initial_source"
+    first = _decide(allow, _event("patch1"))
     assert first.eligible and first.round_number == 1
     # Same patch fails again: no new round.
-    assert allow.decide(_event("patch1")).reason == "repeat_source_fingerprint"
-    second = allow.decide(_event("patch2"))
+    assert _decide(allow, _event("patch1")).reason == "repeat_source_fingerprint"
+    second = _decide(allow, _event("patch2"))
     assert second.eligible and second.round_number == 2
-    assert allow.decide(_event("patch3")).reason == "round_limit"
+    assert _decide(allow, _event("patch3")).reason == "round_limit"
     assert allow.reserved == ["patch1", "patch2"]
 
 
@@ -233,10 +238,10 @@ def test_round_allowance_sequence():
 ])
 def test_ineligible_events_consume_nothing(kwargs, reason):
     allow = RoundAllowance("initial")
-    decision = allow.decide(_event("patch1", **kwargs))
+    decision = _decide(allow, _event("patch1", **kwargs))
     assert not decision.eligible and decision.reason == reason
     assert allow.reserved == []
-    assert allow.decide(_event("patch1")).eligible
+    assert _decide(allow, _event("patch1")).eligible
 
 
 def test_limits_overrides_validated():

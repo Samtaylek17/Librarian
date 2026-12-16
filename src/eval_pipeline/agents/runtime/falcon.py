@@ -21,7 +21,10 @@ from pathlib import PurePosixPath
 from typing import Any, Iterable
 
 # 2: clone ``environment`` and ``environment_failed`` (spec 0005).
-SCHEMA_VERSION = 5
+# 6: ``related_check`` and what opened each round (spec 0008).
+# 9: round ``estimates`` (ranked arm) and ``prose`` (prose arm), spec 0004 step 3;
+#    ``prose`` is ``{card_bytes, truncated}`` since spec 0009.
+SCHEMA_VERSION = 9
 RESERVED_SCRATCH = ".falcon"
 VALIDATION_KINDS = ("pytest", "unittest", "reproduction")
 FALCON_MODES = ("validation", "prose", "fixed", "ranked")
@@ -85,6 +88,11 @@ class FalconLimits:
     probe_seconds: float = 60.0
     round_seconds: float = 240.0
     cleanup_reserve_seconds: float = 15.0
+    # Spec 0008, the related test check. 0 seconds turns it off.
+    related_check_seconds: float = 30.0
+    related_file_seconds: float = 10.0
+    related_max_files: int = 10
+    related_message_bytes: int = 2048
 
     @classmethod
     def from_overrides(cls, overrides: dict[str, Any] | None) -> "FalconLimits":
@@ -452,6 +460,12 @@ class ValidationEvent:
     error_reason: str | None = None
     # Spec 0005 clone startup environment; never part of any signature.
     environment: dict[str, Any] | None = None
+    # Spec 0007 parity mode only: both capture paths' results and the scan check.
+    parity: dict[str, Any] | None = None
+    # Spec 0008: hash of the files that can change the related test check's
+    # result, and the check, or why it did not run.
+    check_fingerprint: str | None = None
+    related_check: dict[str, Any] | None = None
     started_at: float = field(default_factory=time.time)
 
     @property
@@ -502,9 +516,46 @@ class DiagnosticRound:
     freshness: dict[str, Any] | None = None
     evidence_card: str | None = None
     costs: dict[str, float] = field(default_factory=dict)
+    # Spec 0008: what opened the round, its failing tests at that moment, and
+    # for the related check the ones that failed again in reproduction.
+    trigger_source: str = "validation"
+    failing_ids: list[str] = field(default_factory=list)
+    reproduced_ids: list[str] | None = None
+    # Build plan step 3: the ranked arm's per family estimates and their
+    # sources, so replay can recompute its scores. Prose arm (spec 0009):
+    # ``{card_bytes, truncated}`` of the card returned.
+    estimates: dict[str, Any] | None = None
+    prose: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {"schema_version": SCHEMA_VERSION, "record": "diagnostic_round", **asdict(self)}
+
+
+@dataclass(frozen=True)
+class RoundTrigger:
+    """The failure a round diagnoses (spec 0008, "Starting a round")."""
+
+    source: str  # "validation" | "related_tests"
+    kind: str
+    command: str
+    setup_command: str
+    output: str
+    exit_status: int | None
+    classification: dict[str, Any] | None
+    failing_ids: tuple[str, ...] = ()
+    # Related check only: the files that failed on the patch, for reproduction.
+    failed_files: tuple[str, ...] = ()
+
+    @classmethod
+    def from_validation(cls, ev: ValidationEvent) -> "RoundTrigger":
+        out = ev.output or {}
+        signature = (ev.classification or {}).get("signature") or []
+        return cls(
+            source="validation", kind=ev.kind, command=ev.command, setup_command=ev.setup_command,
+            output=(out.get("stdout", {}).get("stored", "") + "\n" + out.get("stderr", {}).get("stored", "")),
+            exit_status=ev.exit_status, classification=ev.classification,
+            failing_ids=() if ev.kind == "reproduction" else tuple(sorted({i for _, i in signature})),
+        )
 
 
 @dataclass
@@ -517,21 +568,24 @@ class TriggerDecision:
 class RoundAllowance:
     """Deterministic round eligibility (AC-2).
 
-    A round needs a completed, recognized failed validation whose repair
-    fingerprint differs from the initial source and from every previously
-    reserved fingerprint, with stable candidate and clone source, and an
-    unused allowance.
+    A round needs a completed validation with a recognized failure, its own
+    or one the related test check found, whose repair fingerprint differs
+    from the initial source and from every previously reserved fingerprint,
+    with stable candidate and clone source, and an unused allowance. A later
+    round opened by the related check also needs a failing test that no
+    earlier round had (spec 0008, AC-43).
     """
 
     def __init__(self, initial_fingerprint: str, max_rounds: int = 2):
         self.initial_fingerprint = initial_fingerprint
         self.max_rounds = max_rounds
         self.reserved: list[str] = []
+        self.failing_ids: set[str] = set()
 
-    def decide(self, event: ValidationEvent) -> TriggerDecision:
+    def decide(self, event: ValidationEvent, trigger: RoundTrigger) -> TriggerDecision:
         if event.status != "completed":
             return TriggerDecision(False, f"operation_{event.status}")
-        status = (event.classification or {}).get("status")
+        status = (trigger.classification or {}).get("status")
         if status != "failed":
             return TriggerDecision(False, f"not_failed_{status}")
         if event.candidate_stable is not True:
@@ -545,7 +599,10 @@ class RoundAllowance:
             return TriggerDecision(False, "repeat_source_fingerprint")
         if len(self.reserved) >= self.max_rounds:
             return TriggerDecision(False, "round_limit")
+        if trigger.source == "related_tests" and self.reserved and self.failing_ids.issuperset(trigger.failing_ids):
+            return TriggerDecision(False, "no_new_failing_test")
         self.reserved.append(fp)
+        self.failing_ids.update(trigger.failing_ids)
         return TriggerDecision(True, "eligible", len(self.reserved))
 
 

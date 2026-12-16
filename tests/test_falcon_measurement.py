@@ -117,7 +117,8 @@ PUBLISHED_AND_EXISTING = {
 
 def test_existing_keys_unchanged_and_falcon_keys_added():
     assert PUBLISHED_AND_EXISTING <= set(AGENT_REGISTRY)
-    assert set(AGENT_REGISTRY) - PUBLISHED_AND_EXISTING == {"falcon_validation", "falcon_graph"}
+    assert set(AGENT_REGISTRY) - PUBLISHED_AND_EXISTING == {
+        "falcon_validation", "falcon_prose", "falcon_graph", "falcon"}
     control = create_agent("boad_librarian_caveman")
     assert type(control) is BOADLibrarianMASRunner
 
@@ -137,10 +138,9 @@ def test_falcon_graph_forces_fixed_order():
         create_agent("falcon_graph", falcon_mode="validation")
 
 
-@pytest.mark.parametrize("mode,exc", [("ranked", NotImplementedError), ("bogus", ValueError)])
-def test_unbuilt_modes_refuse(mode, exc):
-    with pytest.raises(exc):
-        FalconMASRunner(falcon_mode=mode)
+def test_unknown_mode_refuses():
+    with pytest.raises(ValueError):
+        FalconMASRunner(falcon_mode="bogus")
 
 
 def test_control_hooks_are_noops_and_falcon_adds_validation():

@@ -27,6 +27,8 @@ UNKNOWN = "unknown"
 COST_FAMILIES = ("inspection", "python_reproduction", "targeted_test")
 OBSERVATION_PREFIX = "FALCON_OBSERVATION="
 POLICY_FIXED = "fixed_order_v1"
+POLICY_RANKED = "separation_per_second_v1"
+ZERO_SEPARATION = "zero_separation"
 _ID = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
 _LABEL = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 MAX_PATH_BYTES = 1024
@@ -105,6 +107,21 @@ class Graph:
                 for p in self.probes
             ],
         }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "Graph":
+        """Rebuild a persisted graph (``to_dict`` output) for replay. The
+        record was validated when it was submitted, so no checks run here."""
+        probes = tuple(
+            ProbeNode(p["id"], p["command"], p["cost_family"], tuple(p["labels"]),
+                      {k: tuple(v) for k, v in p["branches"].items()},
+                      tuple(p.get("dependencies", [])),
+                      tuple(Instrumentation(**i) for i in p.get("instrumentation", [])))
+            for p in d["probes"]
+        )
+        hyps = tuple(Hypothesis(h["id"], h["explanation"], dict(h["predictions"]),
+                                tuple(h.get("evidence", []))) for h in d["hypotheses"])
+        return cls(hyps, probes, tuple(d["root"]))
 
 
 @dataclass
@@ -519,17 +536,58 @@ class Traversal:
             return None
         return "completed" if self.terminal == "favored" else "inconclusive"
 
+    def candidates(self) -> list[str]:
+        """Reachable nodes not yet executed, in declared order."""
+        return [p.id for p in self.graph.probes if p.id in self.frontier and p.id not in self.executed]
+
     def select_fixed(self) -> str | None:
         """First declared reachable node not yet executed."""
-        for p in self.graph.probes:
-            if p.id in self.frontier and p.id not in self.executed:
-                return p.id
-        return None
+        found = self.candidates()
+        return found[0] if found else None
+
+    def separation(self, probe_id: str) -> float:
+        """Pairs of surviving hypotheses whose predictions for the probe are
+        different known labels, over all pairs. Unknown separates nothing."""
+        preds = [self.graph.hypothesis(h).predicts(probe_id) for h in self.surviving]
+        n = len(preds)
+        if n < 2:
+            return 0.0
+        apart = sum(1 for i in range(n) for j in range(i + 1, n)
+                    if UNKNOWN not in (preds[i], preds[j]) and preds[i] != preds[j])
+        return apart / (n * (n - 1) / 2)
+
+    def score(self, estimate: Any) -> dict[str, dict[str, Any]]:
+        """Separation per estimated second for every candidate.
+        ``estimate(family)`` gives ``(seconds, source)``."""
+        out = {}
+        for pid in self.candidates():
+            seconds, source = estimate(self.graph.probe(pid).cost_family)
+            sep = self.separation(pid)
+            out[pid] = {"separation": sep, "estimated_seconds": seconds, "estimate_source": source,
+                        "score": sep / max(seconds, 0.001)}
+        return out
+
+    def select_ranked(self, estimate: Any) -> tuple[str | None, dict[str, dict[str, Any]]]:
+        """The greatest score, ties by declared order. When every candidate
+        scores zero the traversal abstains: it records the scores, ends
+        inconclusive, and spends no probe."""
+        scores = self.score(estimate)
+        if not scores:
+            return None, scores
+        best = max(s["score"] for s in scores.values())
+        if best <= 0:
+            self.steps.append(TraversalStep(list(self.frontier), list(self.surviving), scores, None,
+                                            None, list(self.frontier), list(self.surviving),
+                                            ZERO_SEPARATION))
+            self.end(ZERO_SEPARATION)
+            return None, scores
+        return next(pid for pid, s in scores.items() if s["score"] == best), scores
 
     def end(self, reason: str) -> None:
         self.terminal = self.terminal or reason
 
-    def observe(self, probe_id: str, label: str | None, *, budget_left: int) -> str | None:
+    def observe(self, probe_id: str, label: str | None, *, budget_left: int,
+                scores: dict[str, Any] | None = None) -> str | None:
         """Apply one probe result. ``label`` is None for the unknown branch.
         Returns the terminal reason, or None to keep probing."""
         if probe_id in self.executed:
@@ -556,12 +614,70 @@ class Traversal:
                 reason = "probe_limit"
             else:
                 reason = "continue"
-        self.steps.append(TraversalStep(incoming, before, None, probe_id, label,
+        self.steps.append(TraversalStep(incoming, before, scores, probe_id, label,
                                         list(self.frontier), list(self.surviving), reason))
         if reason != "continue":
             self.end(reason)
             return reason
         return None
+
+
+# ── Replay ───────────────────────────────────────────────────────────────
+def replay_round(record: dict[str, Any], estimate: Any = None) -> dict[str, Any]:
+    """Recompute one persisted round's traversal decisions from its graph,
+    policy, recorded estimates, and probe results, with no model and no
+    Docker, and compare them with the persisted steps.
+
+    ``estimate(family) -> (seconds, source)`` is needed for the ranked
+    policy; the caller builds it from the round's ``estimates`` record."""
+    out: dict[str, Any] = {"round_id": record.get("round_id"), "policy_id": record.get("policy_id")}
+    raw = record.get("pruned_graph") or record.get("graph")
+    if raw is None or record.get("reproduction") is None or not (
+            record.get("probe_results") or record.get("traversal")):
+        return {**out, "replayed": False, "reason": "no_traversal"}
+    ranked = record.get("policy_id") == POLICY_RANKED
+    if ranked and estimate is None:
+        return {**out, "replayed": False, "reason": "no_estimates"}
+    graph = Graph.from_dict(raw)
+    limit = int(record["limits"]["probe_executions_per_round"])
+    results = list(record.get("probe_results") or [])
+    trav = Traversal.start(graph)
+    problems: list[str] = []
+    executed = 0
+    while trav.terminal is None:
+        scores = None
+        if ranked:
+            pid, scores = trav.select_ranked(estimate)
+            if trav.terminal is not None:
+                break
+        else:
+            pid = trav.select_fixed()
+        if pid is None:
+            trav.end("frontier_exhausted")
+            break
+        if not results:
+            break  # the runner stopped before running ``pid``: time budget
+        res = results.pop(0)
+        if res.get("probe_id") != pid:
+            problems.append(f"selected {pid}, recorded {res.get('probe_id')}")
+            break
+        executed += 1
+        trav.observe(pid, res.get("observation"), budget_left=limit - executed, scores=scores)
+    steps = [asdict(s) for s in trav.steps]
+    stored = record.get("traversal") or []
+    if len(steps) != len(stored):
+        problems.append(f"{len(steps)} steps recomputed, {len(stored)} recorded")
+    for i, (a, b) in enumerate(zip(steps, stored)):
+        for key in a:
+            if a[key] != b.get(key):
+                problems.append(f"step {i} {key}: recomputed {a[key]!r}, recorded {b.get(key)!r}")
+    if results:
+        problems.append(f"{len(results)} recorded probe results were never selected")
+    if record.get("surviving_hypotheses") is not None and \
+            list(trav.surviving) != list(record["surviving_hypotheses"]):
+        problems.append(f"surviving {trav.surviving}, recorded {record['surviving_hypotheses']}")
+    return {**out, "replayed": True, "matches": not problems, "problems": problems,
+            "terminal": trav.terminal, "steps": len(steps)}
 
 
 # ── Diagnostic context ───────────────────────────────────────────────────
@@ -612,9 +728,11 @@ class DiagnosticContext:
 
 def build_context(*, issue: str, validation: dict[str, Any], failure_output: str, diff_text: str,
                   diff_digest: str, repair_fingerprint: str, spans: list[Span],
-                  span_omissions: list[dict], cap_bytes: int) -> DiagnosticContext:
-    """Issue and validation facts first, then the diff, then newest
-    verified spans, within ``cap_bytes``. Every omission is recorded."""
+                  span_omissions: list[dict], cap_bytes: int, tag: str = "failed_validation",
+                  note: str = "") -> DiagnosticContext:
+    """Issue and failure facts first, then the diff, then newest verified
+    spans, within ``cap_bytes``. Every omission is recorded. ``tag`` names
+    the failure section, which ends with ``note`` when there is one."""
     omissions = list(span_omissions)
     parts: list[str] = []
     used = 0
@@ -631,14 +749,14 @@ def build_context(*, issue: str, validation: dict[str, Any], failure_output: str
 
     facts = (
         f"<issue>\n{_clip(issue, cap_bytes // 3)}\n</issue>\n"
-        f"<failed_validation>\nvalidation_id: {validation['validation_id']}\n"
+        f"<{tag}>\nvalidation_id: {validation['validation_id']}\n"
         f"kind: {validation['kind']}\nsetup_command: {validation['setup_command'] or '(none)'}\n"
         f"command: {validation['command']}\n"
         f"failure_marker: {validation.get('failure_marker') or '(none)'}\n"
         f"exit_status: {validation.get('exit_status')}\n"
         f"classification: {validation.get('classification')}\n"
         f"repair_fingerprint: {repair_fingerprint}\n"
-        f"output (excerpt):\n{_clip(failure_output, cap_bytes // 4)}\n</failed_validation>\n"
+        f"output (excerpt):\n{_clip(failure_output, cap_bytes // 4)}\n{note}</{tag}>\n"
     )
     add(facts, {"part": "facts"})
     add(f"<candidate_diff digest=\"{diff_digest}\">\n{diff_text or '(no change)'}</candidate_diff>\n",
@@ -661,19 +779,39 @@ def _clip(text: str, limit: int) -> str:
 
 
 # ── Evidence card ────────────────────────────────────────────────────────
-def evidence_card(*, round_id: str, validation_id: str, terminal_state: str, terminal_reason: str,
-                  graph: Graph | None, traversal: Traversal | None, results: list[dict[str, Any]],
-                  repair_fingerprint: str, snapshot_digest: str | None, cap_bytes: int,
-                  artifact: str, dropped: list[str] | None = None) -> str:
-    """The bounded text returned to the calling role. Observed results and
-    remaining explanations come first; never a success instruction."""
-    head = [
+CARD_TRUNCATED = "[evidence truncated; full records in the artifact]"
+
+
+def _card_head(round_id: str, validation_id: str, terminal_state: str, terminal_reason: str,
+               dropped: list[str] | None, repair_fingerprint: str, snapshot_digest: str | None) -> list[str]:
+    return [
         f"<falcon_evidence round=\"{round_id}\" validation=\"{validation_id}\">",
         f"outcome: {terminal_state} ({terminal_reason})",
         *([f"dropped probes (no FALCON_OBSERVATION line): {', '.join(dropped)}"] if dropped else []),
         f"repair_fingerprint: {repair_fingerprint}",
         f"snapshot: {snapshot_digest}",
     ]
+
+
+def _fit_card(head: list[str], body: list[str], tail: list[str], cap_bytes: int) -> tuple[str, bool]:
+    """Join the card; over the cap, cut ``body`` from its end (never the head
+    or the tail) and add the notice. A cut never splits a UTF-8 character."""
+    text = "\n".join(head + body + tail)
+    if len(text.encode()) <= cap_bytes:
+        return text, False
+    room = cap_bytes - len("\n".join(head + [CARD_TRUNCATED] + tail).encode()) - 2
+    clipped = "\n".join(body).encode()[:max(room, 0)].decode(errors="ignore")
+    return "\n".join(head + [clipped, CARD_TRUNCATED] + tail), True
+
+
+def evidence_card(*, round_id: str, validation_id: str, terminal_state: str, terminal_reason: str,
+                  graph: Graph | None, traversal: Traversal | None, results: list[dict[str, Any]],
+                  repair_fingerprint: str, snapshot_digest: str | None, cap_bytes: int,
+                  artifact: str, dropped: list[str] | None = None) -> str:
+    """The bounded text returned to the calling role. Observed results and
+    remaining explanations come first; never a success instruction."""
+    head = _card_head(round_id, validation_id, terminal_state, terminal_reason, dropped,
+                      repair_fingerprint, snapshot_digest)
     body: list[str] = []
     if graph is not None and traversal is not None:
         label = "favored explanation (consistent with the observations, not proven)" \
@@ -701,10 +839,44 @@ def evidence_card(*, round_id: str, validation_id: str, terminal_state: str, ter
         f"artifact: {artifact}",
         "</falcon_evidence>",
     ]
-    text = "\n".join(head + body + tail)
-    if len(text.encode()) <= cap_bytes:
-        return text
-    notice = "[evidence truncated; full records in the artifact]"
-    room = cap_bytes - len("\n".join(head + [notice] + tail).encode()) - 2
-    clipped = "\n".join(body).encode()[:max(room, 0)].decode(errors="ignore")
-    return "\n".join(head + [clipped, notice] + tail)
+    return _fit_card(head, body, tail, cap_bytes)[0]
+
+
+def _indent(text: str, prefix: str) -> list[str]:
+    return [prefix + ln for ln in text.splitlines()] or [prefix]
+
+
+def prose_card(*, round_id: str, validation_id: str, terminal_state: str, terminal_reason: str,
+               graph: Graph, repair_fingerprint: str, snapshot_digest: str | None, cap_bytes: int,
+               artifact: str, dropped: list[str] | None = None) -> tuple[str, bool]:
+    """The prose arm's card (spec 0009, AC-58): the accepted graph as text,
+    never run. Four parts in order: the evidence card header, every
+    hypothesis, one line per probe with every expected label, then script
+    text. Over the cap, script text is cut first, then the probe lines.
+    Returns the card and whether it was truncated."""
+    head = _card_head(round_id, validation_id, terminal_state, terminal_reason, dropped,
+                      repair_fingerprint, snapshot_digest)
+    hyps = [f"- {h.id}: {h.explanation}" for h in graph.hypotheses]
+    probes: list[str] = []
+    for p in graph.probes:
+        probes.append(f"- probe {p.id} [{p.cost_family}] labels={'|'.join(p.labels)} command: {p.command}")
+        probes.append("  expects: " + ", ".join(f"{h.id}={h.predicts(p.id)}" for h in graph.hypotheses))
+    scripts: list[str] = []
+    for p in graph.probes:
+        for ins in p.instrumentation:
+            scripts.append(f"  {ins.op} {ins.path}:")
+            if ins.op == "create_file":
+                scripts.extend(_indent(ins.content or "", "    "))
+            else:
+                scripts.append("    old:")
+                scripts.extend(_indent(ins.old or "", "      "))
+                scripts.append("    new:")
+                scripts.extend(_indent(ins.new or "", "      "))
+    tail = [
+        "note: the host ran none of these probes; they do not show that any patch is correct.",
+        f"artifact: {artifact}",
+        "</falcon_evidence>",
+    ]
+    # Cutting the joined body from its end removes script text first, then
+    # probe lines, so the order of the parts is the cut order.
+    return _fit_card(head, hyps + probes + scripts, tail, cap_bytes)

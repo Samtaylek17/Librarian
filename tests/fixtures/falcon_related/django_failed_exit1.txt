@@ -1,0 +1,34 @@
+Testing against Django installed in '/testbed/django'
+Found 14 test(s).
+System check identified no issues (0 silenced).
+............EFF
+======================================================================
+ERROR: test_e (utils_tests.test_dateparse.Z.test_e)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/testbed/tests/utils_tests/test_dateparse.py", line 234, in test_e
+    raise ValueError(3)
+ValueError: 3
+
+======================================================================
+FAIL: test_zz (utils_tests.test_dateparse.Z.test_zz) (i=1)
+Doc line
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/testbed/tests/utils_tests/test_dateparse.py", line 232, in test_zz
+    self.assertEqual(i, 9)
+AssertionError: 1 != 9
+
+======================================================================
+FAIL: test_zz (utils_tests.test_dateparse.Z.test_zz) (i=2)
+Doc line
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/testbed/tests/utils_tests/test_dateparse.py", line 232, in test_zz
+    self.assertEqual(i, 9)
+AssertionError: 2 != 9
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.004s
+
+FAILED (failures=2, errors=1)

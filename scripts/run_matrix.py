@@ -795,6 +795,9 @@ def main() -> int:
                          "reduce docker host load.")
     args = ap.parse_args()
 
+    if os.environ.get("FALCON_CAPTURE_PARITY") == "1":
+        sys.exit("FALCON_CAPTURE_PARITY=1 is refused here: parity episodes never "
+                 "count for pilot or formal runs. Use scripts/run.py run.")
     if args.eval_pool_size < 1:
         sys.exit(
             "--eval-pool-size must be >= 1: the agent/eval phase split is "

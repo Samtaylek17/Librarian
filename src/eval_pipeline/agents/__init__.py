@@ -160,9 +160,21 @@ def _make_falcon_validation(**kwargs: Any) -> FalconMASRunner:
     return _make_falcon("validation", "falcon_validation", **kwargs)
 
 
+def _make_falcon_prose(**kwargs: Any) -> FalconMASRunner:
+    """The graph arms' diagnostic request, with the accepted graph returned
+    as text and never run (development prompting arm, spec 0009)."""
+    return _make_falcon("prose", "falcon_prose", **kwargs)
+
+
 def _make_falcon_graph(**kwargs: Any) -> FalconMASRunner:
     """Executable graph with fixed probe order (development execution arm)."""
     return _make_falcon("fixed", "falcon_graph", **kwargs)
+
+
+def _make_falcon_ranked(**kwargs: Any) -> FalconMASRunner:
+    """Executable graph ranked by separation per estimated second, with the
+    zero separation stop (frozen candidate)."""
+    return _make_falcon("ranked", "falcon", **kwargs)
 
 
 def _make_librarian(**kwargs: Any) -> LibrarianMASRunner:
@@ -285,7 +297,9 @@ AGENT_REGISTRY: dict[str, Callable | type] = {
     "reprise": _make_reprise,
     "boad_librarian_caveman": _make_boad_librarian_caveman,
     "falcon_validation": _make_falcon_validation,
+    "falcon_prose": _make_falcon_prose,
     "falcon_graph": _make_falcon_graph,
+    "falcon": _make_falcon_ranked,
     "boad_librarian_rag": _make_boad_librarian_rag,
     "boad_librarian_nopersist": _make_boad_librarian_nopersist,
     "boad_librarian_nopointer": _make_boad_librarian_nopointer,

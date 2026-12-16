@@ -1,0 +1,26 @@
+...F..F....                                                              [100%]
+=================================== FAILURES ===================================
+__________________ CompilerFlagsTest.test_clang_cppstd_flags ___________________
+test/unittests/client/build/cpp_std_flags_test.py:85: in test_clang_cppstd_flags
+    self.assertEqual(_make_cppstd_flag("clang", "2.0", "98"), None)
+test/unittests/client/build/cpp_std_flags_test.py:14: in _make_cppstd_flag
+    return cppstd_flag(conanfile)
+conan/tools/build/flags.py:199: in cppstd_flag
+    flag = func(Version(compiler_version), str(cppstd))
+conan/tools/build/flags.py:352: in _cppstd_clang
+    "26": v26, "gnu26": vgnu26}.get(cppstd)
+E   UnboundLocalError: local variable 'v26' referenced before assignment
+___________________ CompilerFlagsTest.test_intel_cppstd_flag ___________________
+test/unittests/client/build/cpp_std_flags_test.py:275: in test_intel_cppstd_flag
+    self.assertEqual(_make_cppstd_flag("intel-cc", "19.1", "gnu98"), '-std=gnu++98')
+test/unittests/client/build/cpp_std_flags_test.py:14: in _make_cppstd_flag
+    return cppstd_flag(conanfile)
+conan/tools/build/flags.py:199: in cppstd_flag
+    flag = func(Version(compiler_version), str(cppstd))
+conan/tools/build/flags.py:507: in _cppstd_intel_cc
+    "26": v26, "gnu26": vgnu26}.get(cppstd)
+E   NameError: name 'v26' is not defined
+=========================== short test summary info ============================
+FAILED test/unittests/client/build/cpp_std_flags_test.py::CompilerFlagsTest::test_clang_cppstd_flags
+FAILED test/unittests/client/build/cpp_std_flags_test.py::CompilerFlagsTest::test_intel_cppstd_flag
+2 failed, 9 passed in 0.23s

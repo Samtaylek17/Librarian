@@ -1,5 +1,16 @@
 # Librarian
 
+## Research goal
+
+Make multi agent software engineering spend less GPU energy without making it worse. Librarian is a persistent search agent. It is already part of a published comparison of 11 methods on SWE-bench, scored on resolve rate and measured GPU joules. Each new method (Thrift, Reprise, FALCON) is a different bet on one question: can it spend fewer joules on the same tasks?
+
+- **The bar**: one model per run. Resolve rate does not fall and mean episode joules fall, shown on the 100 task slice before any 500 task matrix. A clean negative or inconclusive result is still a result; report it as one.
+- **Where joules go**: output tokens cost about 967 mJ each, uncached input about 30 mJ, cached input about 1.36 mJ. Savings come from agents writing less or skipping wasted turns. Any added model output, or work inside the measured episode window, is a cost the method has to win back.
+- **Keep the comparison clean**: a new method is a new key, and the 11 published keys stay as they are. Run controls fresh. Never tune prompts or behavior on the 500 Verified tasks; development and smoke checks use tasks outside them.
+- **Decisions that change what gets measured** (a prompt, an output format, a limit) belong in a spec under `docs/specs/`, not in a judgment call made while building.
+
+Full scope: `docs/scope/scope.md`.
+
 ## Stack
 
 - **Language / Runtime**: Python 3.10 or newer (README uses conda with 3.12)

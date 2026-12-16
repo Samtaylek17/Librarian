@@ -1,0 +1,27 @@
+============================= test process starts ==============================
+executable:         /opt/miniconda3/envs/testbed/bin/python  (3.9.20-final-0) [CPython]
+architecture:       64-bit
+cache:              no
+ground types:       python 
+numpy:              None
+random seed:        0
+hash randomization: off
+
+sympy/physics/units/tests/test_unitsystem.py[10] ........FE               [FAIL]
+
+________________________________________________________________________________
+_____________ sympy/physics/units/tests/test_unitsystem.py:test_yy _____________
+Traceback (most recent call last):
+  File "/testbed/sympy/physics/units/tests/test_unitsystem.py", line 92, in test_yy
+    raise ValueError(3)
+ValueError: 3
+
+________________________________________________________________________________
+_____________ sympy/physics/units/tests/test_unitsystem.py:test_zz _____________
+Traceback (most recent call last):
+  File "/testbed/sympy/physics/units/tests/test_unitsystem.py", line 89, in test_zz
+    assert 1 == 2
+AssertionError
+
+====== tests finished: 8 passed, 1 failed, 1 exceptions, in 0.27 seconds =======
+DO *NOT* COMMIT!

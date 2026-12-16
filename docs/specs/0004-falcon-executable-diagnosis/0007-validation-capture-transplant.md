@@ -256,12 +256,14 @@ Skateboard: prove the idea cheaply, then ship the whole usable path (capture, cl
 2. Transplant capture in `FalconSandbox`, with the ledger entries, shared clock, and commit fallback. Satisfies **AC-28**, **AC-30**, **AC-32**
 3. Clone preparation in `_run_in_clone` (create, prune, copy) and its one time fallback. Satisfies **AC-29**, **AC-30**
 4. Callers, records, and coverage counts. Satisfies **AC-31**, **AC-33**
-5. Replace `docker diff` with the scan in `_capture_transplant`: runtime paths, the new fallback reasons, root child names, and a prune step without a deletion list. Rename the diff fields to scan fields and move to schema 5. Update the fallback, record, and prune tests, and add the scan coverage and deletion scenarios on the real sympy image. Satisfies **AC-28**, **AC-29**, **AC-30**, **AC-31**, **AC-36** Built 2026-12-14, not yet committed: capture took 1.0 to 1.1 s on sympy and 2.4 to 3.1 s on conan in test containers.
+5. Replace `docker diff` with the scan in `_capture_transplant`: runtime paths, the new fallback reasons, root child names, and a prune step without a deletion list. Rename the diff fields to scan fields and move to schema 5. Update the fallback, record, and prune tests, and add the scan coverage and deletion scenarios on the real sympy image. Satisfies **AC-28**, **AC-29**, **AC-30**, **AC-31**, **AC-36** Built 2026-12-14 (commit `fa7ff02`): capture took 1.0 to 1.1 s on sympy and 2.4 to 3.1 s on conan in test containers.
+6. Run one live sympy and one live conan episode with the scan, on either backbone. If a median is over its AC-34 limit, stop and return to `/architect`. Satisfies **AC-34** Done 2026-12-14 on Devstral (`logs/falcon_scan_sympy`, `logs/falcon_scan_conan`): 3 and 2 validations, all `transplant`, none blocked, median capture 1.15 s on sympy and 2.70 s on conan.
 
 **Remaining**, in this order:
 
-6. Run one live sympy and one live conan episode with the scan, on either backbone. If a median is over its AC-34 limit, stop and return to `/architect`. Satisfies **AC-34**
 7. Add parity mode with the scan check, and test it on the sympy image. Run it on the 10 calibration tasks (needs the task list frozen by spec 0004) plus the `pip install` and FIFO cases. Any missed path blocks the study freeze until it is fixed. Satisfies **AC-35**, **AC-37**
+   - [x] Parity mode, the scan check, and their tests on the sympy image, with the `pip install` and FIFO cases. Built 2026-12-14, not yet committed.
+   - [ ] The run on the 10 calibration tasks, which waits for the frozen task list.
 8. Collect fresh calibration cost samples in separate episodes, after step 7 passes. Supports spec 0004's calibration table.
 
 To undo step 5, revert its commit; no stored data needs converting.

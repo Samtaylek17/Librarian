@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import platform
+import re
 import sys
 import tempfile
 import uuid
@@ -19,10 +20,56 @@ def _get_arch() -> str:
     return "arm64" if platform.machine() in {"aarch64", "arm64"} else "x86_64"
 
 
-def _get_image_name(task_id: str) -> str:
+def _get_image_name(task_id: str, image_digest: str | None = None) -> str:
+    """The episode image; pinned by digest when one is given (spec 0009, AC-67)."""
     arch = _get_arch()
     safe_id = task_id.replace("__", "_1776_")
-    return f"swebench/sweb.eval.{arch}.{safe_id}:latest"
+    repo = f"swebench/sweb.eval.{arch}.{safe_id}"
+    return f"{repo}@{image_digest}" if image_digest else f"{repo}:latest"
+
+
+# Runs the installed harness as __main__ after installing the docker-SDK
+# resource-limit patch, BEFORE the harness creates its eval container (it
+# parses sys.argv and calls main()). The installed swebench sets no container
+# limits, so this is the only hook point.
+HARNESS_BOOTSTRAP = (
+    "import runpy, sys; "
+    "from eval_pipeline.benchmarks._swebench_resource_patch "
+    "import install; install(); "
+    "sys.argv = ['swebench.harness.run_evaluation'] + sys.argv[1:]; "
+    "runpy.run_module('swebench.harness.run_evaluation', "
+    "run_name='__main__')"
+)
+
+
+def write_predictions(path: Path, instance_id: str, patch: str) -> None:
+    with open(path, "w") as f:
+        json.dump({
+            "instance_id": instance_id,
+            "model_patch": patch,
+            "model_name_or_path": "agent",
+        }, f)
+        f.write("\n")
+
+
+def harness_command(*, pred_path: Path, run_id: str, dataset: str, split: str,
+                    instance_id: str, test_timeout: int, extra: tuple[str, ...] = ()) -> list[str]:
+    return [
+        sys.executable, "-c", HARNESS_BOOTSTRAP,
+        "--predictions_path", str(pred_path),
+        "--run_id", run_id,
+        "--dataset_name", dataset,
+        "--split", split,
+        "--instance_ids", instance_id,
+        "--max_workers", "1",
+        "--timeout", str(test_timeout),
+        *extra,
+    ]
+
+
+def is_local_dataset(dataset: str) -> bool:
+    """A snapshot file (spec 0009, AC-66) rather than a hub dataset name."""
+    return dataset.endswith(".json")
 
 
 class SWEBenchEvaluator(BenchmarkEvaluator):
@@ -31,17 +78,32 @@ class SWEBenchEvaluator(BenchmarkEvaluator):
         self,
         dataset: str = "princeton-nlp/SWE-bench_Verified",
         split: str = "test",
+        image_digest: str | None = None,
     ):
+        # ``dataset`` is a hub name or a snapshot file path; ``image_digest``
+        # pins the container image (spec 0009, AC-67).
+        if image_digest is not None and not re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest):
+            raise ValueError(f"image digest must be sha256:<64 hex>, got {image_digest!r}")
+        if is_local_dataset(dataset):
+            # The harness runs in a temporary cwd: pass it an absolute path.
+            path = Path(dataset).resolve()
+            if not path.is_file():
+                raise FileNotFoundError(f"dataset snapshot file not found: {dataset}")
+            dataset = str(path)
         self.dataset = dataset
         self.split = split
+        self.image_digest = image_digest
         self._containers: dict[str, str] = {}
         self.eval_config = EvalConfig(timeout=9000, test_timeout=5400)
         self.resource_limits = ResourceLimits()
 
     def get_samples(self, limit: int | None = None) -> list[Sample]:
-        from datasets import load_dataset
+        if is_local_dataset(self.dataset):
+            ds = json.loads(Path(self.dataset).read_text())
+        else:
+            from datasets import load_dataset
 
-        ds = load_dataset(self.dataset, split=self.split)
+            ds = load_dataset(self.dataset, split=self.split)
         samples = []
         for item in ds:
             instruction = (
@@ -67,7 +129,7 @@ class SWEBenchEvaluator(BenchmarkEvaluator):
         return samples
 
     async def setup_container(self, sample: Sample) -> tuple[str, str]:
-        image = _get_image_name(sample.id)
+        image = _get_image_name(sample.id, self.image_digest)
         uid = uuid.uuid4().hex[:8]
         container = f"swebench-{sample.id.replace('__', '-')}-{uid}"
 
@@ -115,58 +177,22 @@ class SWEBenchEvaluator(BenchmarkEvaluator):
             tmpdir_path = Path(tmpdir)
 
             pred_path = tmpdir_path / "predictions.jsonl"
-            with open(pred_path, "w") as f:
-                json.dump({
-                    "instance_id": sample.id,
-                    "model_patch": patch,
-                    "model_name_or_path": "agent",
-                }, f)
-                f.write("\n")
+            write_predictions(pred_path, sample.id, patch)
 
             run_id = f"eval_{uuid.uuid4().hex[:8]}"
-            # Bootstrap: install the docker-SDK resource-limit patch BEFORE the
-            # harness creates its eval container, then run the harness module as
-            # __main__ (it parses sys.argv and calls main()). The installed
-            # swebench sets no container limits, so this is the only hook point.
-            bootstrap = (
-                "import runpy, sys; "
-                "from eval_pipeline.benchmarks._swebench_resource_patch "
-                "import install; install(); "
-                "sys.argv = ['swebench.harness.run_evaluation'] + sys.argv[1:]; "
-                "runpy.run_module('swebench.harness.run_evaluation', "
-                "run_name='__main__')"
+            cmd = harness_command(
+                pred_path=pred_path, run_id=run_id, dataset=self.dataset,
+                split=self.split, instance_id=sample.id,
+                test_timeout=self.eval_config.test_timeout,
             )
-            cmd = [
-                sys.executable, "-c", bootstrap,
-                "--predictions_path", str(pred_path),
-                "--run_id", run_id,
-                "--dataset_name", self.dataset,
-                "--split", self.split,
-                "--instance_ids", sample.id,
-                "--max_workers", "1",
-                "--timeout", str(self.eval_config.test_timeout),
-            ]
 
             print(f"  Running swebench harness for {sample.id}...")
-            import os as _os
-            harness_env = _os.environ.copy()
-            # Carry resource limits across the process boundary (read back by
-            # _swebench_resource_patch.install via ResourceLimits.from_env).
-            harness_env.update(self.resource_limits.to_env())
-            # Ensure eval_pipeline is importable from the harness cwd (tmpdir)
-            # even if the editable .pth is absent.
-            repo_src = str(Path(__file__).resolve().parents[2])
-            harness_env["PYTHONPATH"] = (
-                repo_src + _os.pathsep + harness_env.get("PYTHONPATH", "")
-            )
-            if self.docker_host:
-                harness_env["DOCKER_HOST"] = self.docker_host
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=tmpdir,
-                env=harness_env,
+                env=self.harness_env(),
             )
             try:
                 stdout, stderr = await asyncio.wait_for(
@@ -280,6 +306,22 @@ class SWEBenchEvaluator(BenchmarkEvaluator):
                 raw_output="\n\n".join(raw_chunks),
                 metadata=metadata,
             )
+
+    def harness_env(self) -> dict[str, str]:
+        import os as _os
+        harness_env = _os.environ.copy()
+        # Carry resource limits across the process boundary (read back by
+        # _swebench_resource_patch.install via ResourceLimits.from_env).
+        harness_env.update(self.resource_limits.to_env())
+        # Ensure eval_pipeline is importable from the harness cwd (tmpdir)
+        # even if the editable .pth is absent.
+        repo_src = str(Path(__file__).resolve().parents[2])
+        harness_env["PYTHONPATH"] = (
+            repo_src + _os.pathsep + harness_env.get("PYTHONPATH", "")
+        )
+        if self.docker_host:
+            harness_env["DOCKER_HOST"] = self.docker_host
+        return harness_env
 
     async def teardown(self, sample: Sample) -> None:
         container = self._containers.pop(sample.id, None)

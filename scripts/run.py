@@ -80,7 +80,9 @@ AVAILABLE_AGENTS = [
     "boad_librarian_nopersist", "boad_librarian_nopointer",
     "boad_librarian_noscope", "boad_librarian_nofresh",
     "falcon_validation",
+    "falcon_prose",
     "falcon_graph",
+    "falcon",
 ]
 AVAILABLE_BENCHMARKS = ["swe_bench", "swe_bench_live"]
 
@@ -114,7 +116,8 @@ async def cmd_run(args):
                  "retrieval_backend",
                  "retrieval_threshold",
                  "retrieval_max_pairs",
-                 "retrieval_endpoint"):
+                 "retrieval_endpoint",
+                 "falcon_calibration_path"):
         v = getattr(args, name, None)
         if v is not None:
             agent_kwargs[name] = v
@@ -124,6 +127,14 @@ async def cmd_run(args):
     benchmark_kwargs = {}
     if getattr(args, "benchmark_split", None):
         benchmark_kwargs["split"] = args.benchmark_split
+    # Spec 0009, AC-67: a development task from the pinned snapshot file,
+    # its container started by the digest it was checked on.
+    for flag, key in (("benchmark_dataset", "dataset"), ("image_digest", "image_digest")):
+        if getattr(args, flag, None):
+            if args.benchmark != "swe_bench":
+                print(f"Error: --{flag.replace('_', '-')} only applies to --benchmark swe_bench")
+                return 1
+            benchmark_kwargs[key] = getattr(args, flag)
     benchmark = create_benchmark(args.benchmark, **benchmark_kwargs)
 
     samples = benchmark.get_samples()
@@ -244,6 +255,12 @@ def main():
     run_parser.add_argument("--benchmark-split", default=None,
                             help="Override benchmark split (swe_bench_live: "
                                  "lite|verified|test|full; default lite).")
+    run_parser.add_argument("--benchmark-dataset", default=None,
+                            help="swe_bench only: a dataset snapshot file (.json), e.g. the "
+                                 "FALCON development snapshot named in its manifest.")
+    run_parser.add_argument("--image-digest", default=None,
+                            help="swe_bench only: start the task container from "
+                                 "swebench/sweb.eval.x86_64.<id>@<sha256:...> instead of :latest.")
     run_parser.add_argument("--model", help="Override LLM model")
     run_parser.add_argument("--base-url", help="vLLM endpoint URL")
     run_parser.add_argument("--api-key", default="dummy", help="API key (default: dummy)")
@@ -299,6 +316,10 @@ def main():
     run_parser.add_argument("--bash-timeout", type=int, default=None,
                             help="Per-bash-call wallclock cap, seconds "
                                  "(default 1800 = 30min; per-runner config)")
+    run_parser.add_argument("--falcon-calibration-path", default=None,
+                            help="Frozen FALCON probe cost table for the ranked "
+                                 "arm (`falcon`); without it every cost family "
+                                 "uses the 60 s cold start estimate")
     run_parser.add_argument("--stuck-rollback-turns", type=int, default=None,
                             help="If set, on stuck-detection roll back N "
                                  "turns and retry instead of terminate "

@@ -1,4 +1,4 @@
-"""FALCON capture by transplant (spec 0007, AC-28 to AC-33, AC-36).
+"""FALCON capture by transplant (spec 0007, AC-28 to AC-33, AC-35 to AC-37).
 
 The first half scripts the Docker CLI. The second half runs on the real
 task image, with the same container fixture as ``test_falcon_sandbox``.
@@ -19,6 +19,7 @@ from eval_pipeline.agents.execution.falcon_sandbox import (
     FalconCaptureBlocked,
     FalconSandbox,
     capture_ignored,
+    check_scan,
     parse_archive_manifest,
     parse_scan,
 )
@@ -354,4 +355,167 @@ async def test_real_round_shares_one_archive_and_records_its_removal(container, 
     assert rnd.reproduction["same_signature"] is True and rnd.reproduction["clone_prepare_seconds"] > 0
     assert rnd.probe_results[0]["clone_prepare_seconds"] > 0
     assert [e.kind for e in runner._falcon.sandbox.ledger.entries].count("archive") == 1
+    _assert_clean(runner, container)
+
+
+# ── Parity mode (AC-35, AC-37) ───────────────────────────────────────────
+MANIFEST = {"types": {"/a": "d", "/a/b": "f", "/etc": "d", "/link": "l"},
+            "children": {"/": ["a", "etc", "link", "srv"], "/a": ["b", "keep"], "/etc": []}}
+
+
+def test_check_scan_finds_missed_changes_and_kept_deletions():
+    ok = check_scan(b"C /a\nA /a/b\nD /a/gone\nD /opt\nD /opt/deep/x\nD /link/inner\nA /tmp/x\nC /etc/hosts\n", MANIFEST)
+    assert ok == {"scan_check": "pass", "scan_missed": [], "deletions_kept": [], "scan_extra_count": 2}
+    bad = check_scan(b"C /a\nA /hidden\nD /a/keep\nD /srv/x\n", MANIFEST)
+    assert bad["scan_check"] == "fail" and bad["scan_missed"] == ["/hidden"]
+    assert bad["deletions_kept"] == ["/a/keep", "/srv/x"]
+    with pytest.raises(ValueError):
+        check_scan(b"A /a/new\nline\n", MANIFEST)
+
+
+@pytest.mark.parametrize("diff,reason", [
+    (CliResult(None, b"", b"", timed_out=True), "diff timed out"),
+    (CliResult(1, b"", b"boom"), "diff failed: boom"), (CliResult(0, b"noise\n", b""), "unparsable"),
+])
+async def test_unusable_diff_voids_the_scan_check(sandbox, diff, reason):
+    snap = await sandbox.capture(timeout=60)
+
+    async def run(*_args, **_kw):
+        return diff
+
+    sandbox.cli.run = run
+    out = await sandbox.compare_with_diff(snap)
+    assert "scan_check" not in out and reason in out["scan_void_reason"]
+
+
+def test_matrix_dispatch_refuses_parity(monkeypatch):
+    import subprocess
+    import sys
+    from pathlib import Path
+    script = Path(__file__).parents[1] / "scripts" / "run_matrix.py"
+    r = subprocess.run([sys.executable, str(script), "--spec", "missing.yaml"], capture_output=True, text=True,
+                       env={**os.environ, "FALCON_CAPTURE_PARITY": "1"})
+    assert r.returncode != 0 and "FALCON_CAPTURE_PARITY=1 is refused" in r.stderr
+
+
+def _parity_script(tmp_path, monkeypatch, commit_runs, **kw):
+    """The scripted episode of ``test_falcon_round`` with a transplant
+    capture. ``commit_runs`` are the parity clones' (output, exit) results."""
+    from test_falcon_round import Script, done
+    monkeypatch.setenv("FALCON_CAPTURE_PARITY", "1")
+    s = Script(tmp_path, mode="falcon_validation", **kw)
+    sb, inner, runs = s.st.sandbox, s.st.sandbox.run_isolated, list(commit_runs)
+
+    async def capture(*, timeout):
+        e = sb.ledger.reserve("archive", "prevalidation")
+        return fs.Snapshot("", "", "sha256:t", e.op_id, 0.1, method="transplant")
+
+    async def reference():
+        e = sb.ledger.reserve("image", "prevalidation")
+        return fs.Snapshot(e.name, "sha256:img", "sha256:c", e.op_id, 12.0)
+
+    async def compare(_snap):
+        return {"diff_seconds": 2.0, "scan_check": "pass"}
+
+    async def run_isolated(snapshot, **k):
+        if k["purpose"] != "parity":
+            return await inner(snapshot, **k)
+        assert snapshot.method == "commit"
+        e = sb.ledger.reserve("container", "parity")
+        e.state = "removed"
+        return done(e.op_id, *runs.pop(0))
+
+    sb.capture, sb.capture_reference, sb.compare_with_diff, sb.run_isolated = capture, reference, compare, run_isolated
+    return s, runs
+
+
+@pytest.mark.parametrize("runs,comparison,reran", [
+    ([("BUG\n", 1)], "pass", False),
+    ([("fine\n", 0), ("fine\n", 0)], "fail", True),
+    ([("fine\n", 0), ("BUG\n", 1)], "flaky", True),
+])
+async def test_parity_compares_with_the_commit(tmp_path, monkeypatch, runs, comparison, reran):
+    s, left = _parity_script(tmp_path, monkeypatch, runs)
+    out = await s.validate()
+    [ev] = s.st.validations
+    assert ev.parity["comparison"] == comparison and left == []
+    assert (ev.parity["commit_rerun"] is not None) is reran
+    assert ev.classification["status"] == "failed" and "parity" not in out.lower()  # the agent sees the transplant
+    assert ev.parity["transplant"]["classification"]["signature"] == [["MARKER", "BUG"], ["EXIT", "1"]]
+    assert all(e.state == "removed" for e in s.st.sandbox.ledger.entries)
+    saved = json.loads((tmp_path / "falcon.json").read_text())
+    assert saved["capture_parity"] is True
+    assert saved["coverage"]["parity_comparisons"] == {comparison: 1}
+    assert saved["coverage"]["parity_scan_checks"] == {"pass": 1}
+
+
+async def test_parity_is_void_when_the_candidate_changes(tmp_path, monkeypatch):
+    from test_falcon_round import CHANGED, INITIAL
+    s, _ = _parity_script(tmp_path, monkeypatch, [], workspaces=[CHANGED, INITIAL])
+    await s.validate()
+    [ev] = s.st.validations
+    assert ev.status == "invalidated"
+    assert (ev.parity["comparison"], ev.parity["scan_check"]) == ("void", "void")
+    assert all(e.state == "removed" for e in s.st.sandbox.ledger.entries)
+
+
+async def test_parity_is_off_by_default_and_invalidates_the_energy_window(tmp_path, monkeypatch):
+    from test_falcon_round import Script
+    monkeypatch.delenv("FALCON_CAPTURE_PARITY", raising=False)
+    s = Script(tmp_path, mode="falcon_validation")
+    await s.validate()
+    assert s.st.validations[0].parity is None
+    saved = json.loads((tmp_path / "falcon.json").read_text())
+    assert saved["capture_parity"] is False and "parity_comparisons" not in saved["coverage"]
+
+    async def settled():
+        return []
+
+    s.st.sandbox.reconcile_episode = settled
+    await s.runner._finish_episode()
+    assert not getattr(s.runner, "_episode_window_invalid", None)
+    s.st.capture_parity = True
+    await s.runner._finish_episode()
+    assert s.runner._episode_window_invalid == ["falcon_capture_parity"]
+
+
+@real
+async def test_real_parity_matches_after_installs_and_deletions(container, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("FALCON_CAPTURE_PARITY", "1")
+    _sh(container, f"{ACTIVATE} && pip install -q iniconfig==2.0.0 2>/dev/null; "
+                   "rm -r /testbed/doc; mv /testbed/bin /testbed/moved; rmdir /srv")
+    runner = await _prepared(container, tmp_path)
+    await runner._validate_patch(
+        "c1", "python -c 'import iniconfig'; ls -d /srv doc bin; ls moved | wc -l; echo BUG; exit 1",
+        "reproduction", ACTIVATE, "BUG")
+    ev = _last(runner)
+    assert (ev.parity["comparison"], ev.parity["scan_check"]) == ("pass", "pass"), ev.parity
+    assert ev.capture_method == "transplant" and ev.parity["commit_seconds"] > 0
+    assert ev.parity["scan_extra_count"] >= 1
+    _assert_clean(runner, container)
+
+
+@real
+async def test_real_parity_catches_a_path_hidden_from_the_scan(container, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("FALCON_CAPTURE_PARITY", "1")
+    _sh(container, "echo x > /testbed/hidden.txt")
+    parse = fs.parse_scan
+    monkeypatch.setattr(fs, "parse_scan", lambda d: [p for p in parse(d) if p != "/testbed/hidden.txt"])
+    runner = await _prepared(container, tmp_path)
+    await runner._validate_patch("c1", "test -e hidden.txt && echo BUG && exit 1; true", "reproduction", "", "BUG")
+    ev = _last(runner)
+    assert ev.parity["scan_check"] == "fail" and ev.parity["scan_missed"] == ["/testbed/hidden.txt"]
+    assert ev.parity["comparison"] == "fail" and ev.parity["commit_rerun"] == ev.parity["commit"]
+    _assert_clean(runner, container)
+
+
+@real
+async def test_real_parity_is_void_for_a_fallback(container, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("FALCON_CAPTURE_PARITY", "1")
+    _sh(container, "mkfifo /testbed/pipe")
+    runner = await _prepared(container, tmp_path)
+    await runner._validate_patch("c1", "test -p pipe && echo BUG; exit 1", "reproduction", "", "BUG")
+    ev = _last(runner)
+    assert ev.status == "completed" and ev.parity["comparison"] == ev.parity["scan_check"] == "void"
+    assert "unsupported_file_type" in ev.parity["void_reason"]
     _assert_clean(runner, container)

@@ -125,7 +125,7 @@ async def test_unittest_failure_on_initial_source_reserves_no_round(container, t
     assert ev.state == "resources_released" and ev.snapshot_id
     _assert_clean(runner, container)
     saved = json.loads((tmp_path / "falcon" / "falcon.json").read_text())
-    assert saved["schema_version"] == 5 and saved["coverage"]["recognized_failures"] == 1
+    assert saved["schema_version"] == 9 and saved["coverage"]["recognized_failures"] == 1
 
 
 async def test_distinct_source_changes_reserve_at_most_two_rounds(container, tmp_path):

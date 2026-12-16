@@ -1,0 +1,24 @@
+{
+ "conan_latest": [
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[03-c++03]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[11-c++11]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[14-c++14]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[17-c++17]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[20-c++20]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[23-c++2b]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[98-c++98]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[gnu03-gnu++03]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[gnu11-gnu++11]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[gnu14-gnu++14]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[gnu17-gnu++17]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[gnu20-gnu++20]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[gnu23-gnu++2b]",
+  "test/unittests/tools/intel/test_intel_cc.py::test_cppstd_flag_if_intel_cc[gnu98-gnu++98]"
+ ],
+ "conan_earlier": [
+  "test/unittests/tools/build/test_cppstd.py::test_supported_cppstd_apple_clang[apple-clang-13-values7]",
+  "test/unittests/tools/build/test_cppstd.py::test_supported_cppstd_clang[clang-12-values9]",
+  "test/unittests/tools/build/test_cppstd.py::test_supported_cppstd_gcc[gcc-11-values7]",
+  "test/unittests/tools/build/test_cppstd.py::test_supported_cppstd_mcst[mcst-lcc-1.25-values4]"
+ ]
+}

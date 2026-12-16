@@ -285,8 +285,8 @@ async def test_dropped_probe_is_pruned_and_never_runs(tmp_path):
     assert lines[2] == "dropped probes (no FALCON_OBSERVATION line): p2"
     assert lines[2] in text
     saved = json.loads((tmp_path / "falcon.json").read_text())
-    assert saved["schema_version"] == SCHEMA_VERSION == 5
-    assert saved["rounds"][0]["schema_version"] == 5
+    assert saved["schema_version"] == SCHEMA_VERSION == 9
+    assert saved["rounds"][0]["schema_version"] == 9
     assert saved["coverage"]["probes_dropped"] == 1
     assert saved["coverage"]["rounds_by_terminal_reason"] == {"frontier_exhausted": 1}
 
