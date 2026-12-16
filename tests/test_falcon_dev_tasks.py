@@ -212,11 +212,30 @@ DENIED = ("Error response from daemon: pull access denied for swebench/x, reposi
 NO_SPACE = ("failed to register layer: write /var/lib/docker/overlay2/abc/diff/usr/lib/x.so: "
             "no space left on device")
 NO_DAEMON = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+PLATFORM = "no matching manifest for linux/amd64 in the manifest list entries"
+GB = 10**9
 
 
-def _docker(pull_rc=0, digests=None, pull_err=MISSING):
+class _Usage:
+    def __init__(self, free):
+        self.free = free
+
+
+def _disk(free_gb=400, seen=None):
+    def disk_usage(path):
+        if seen is not None:
+            seen.append(path)
+        return _Usage(free_gb * GB)
+    return disk_usage
+
+
+def _docker(pull_rc=0, digests=None, pull_err=MISSING, pull_timeout=False, info=(0, "/var/lib/docker")):
     def docker(args, env, timeout):
+        if args[0] == "info":
+            return _Proc(info[0], info[1], "daemon down" if info[0] else "")
         if args[0] == "pull":
+            if pull_timeout:
+                raise subprocess.TimeoutExpired(["docker", *args], timeout)
             return _Proc(pull_rc, stderr=pull_err if pull_rc else "")
         return _Proc(0, json.dumps(digests if digests is not None else [f"swebench/x@{DIGEST}"]))
     return docker
@@ -246,21 +265,61 @@ SAMPLE = {"instance_id": "dj__dj-1", "patch": "diff --git a/x b/x\nGOLD\n"}
     (dict(run=_harness(False)), dev.GOLD_FAILED),
     (dict(run=_harness(timeout=True)), dev.HARNESS_ERROR),
     (dict(run=_harness(None)), dev.HARNESS_ERROR),
+    # Each marker means the image does not exist for this host: final.
     (dict(run=_harness(True), docker=_docker(pull_rc=1)), dev.IMAGE_UNAVAILABLE),
     (dict(run=_harness(True), docker=_docker(pull_rc=1, pull_err=DENIED)), dev.IMAGE_UNAVAILABLE),
-    # A pull that fails for a Docker reason is retried, never final.
-    (dict(run=_harness(True), docker=_docker(pull_rc=1, pull_err=NO_SPACE)), dev.HARNESS_ERROR),
-    (dict(run=_harness(True), docker=_docker(pull_rc=1, pull_err=NO_DAEMON)), dev.HARNESS_ERROR),
-    (dict(run=_harness(True), docker=_docker(digests=[])), dev.HARNESS_ERROR),
+    (dict(run=_harness(True), docker=_docker(pull_rc=1, pull_err=PLATFORM)), dev.IMAGE_UNAVAILABLE),
+    (dict(run=_harness(True), docker=_docker(pull_rc=1, pull_err=MISSING.upper())), dev.IMAGE_UNAVAILABLE),
 ])
 def test_gold_check_outcome_mapping(tmp_path, kw, outcome):
     snap = tmp_path / "snap.json"
     snap.write_text("[]")
     kw.setdefault("docker", _docker())
-    a = dev.gold_check(SAMPLE, snapshot_file=str(snap), attempt=1, **kw)
+    a = dev.gold_check(SAMPLE, snapshot_file=str(snap), attempt=1, disk_usage=_disk(), **kw)
     assert a.outcome == outcome
     if outcome in (dev.PASSED, dev.GOLD_FAILED):
         assert a.image_digest == DIGEST
+    if outcome == dev.IMAGE_UNAVAILABLE:
+        assert a.image_digest is None and a.reason.lower().startswith("docker pull: ")
+
+
+@pytest.mark.parametrize("kw,says", [
+    (dict(docker=_docker(pull_rc=1, pull_err=NO_SPACE)), "no space left on device"),
+    (dict(docker=_docker(pull_rc=1, pull_err=NO_DAEMON)), "Cannot connect to the Docker daemon"),
+    (dict(docker=_docker(pull_timeout=True)), "exceeded 1800s"),
+    (dict(docker=_docker(digests=[])), "no swebench/ RepoDigests"),
+    (dict(docker=_docker(info=(1, ""))), "docker info failed"),
+    (dict(disk_usage=_disk(free_gb=19.9)), "below 20 GB"),
+])
+def test_host_trouble_before_the_harness_stops_instead_of_an_outcome(tmp_path, kw, says):
+    snap = tmp_path / "snap.json"
+    snap.write_text("[]")
+    kw.setdefault("docker", _docker())
+    kw.setdefault("disk_usage", _disk())
+    ran = []
+    with pytest.raises(dev.HostTrouble, match=says):
+        dev.gold_check(SAMPLE, snapshot_file=str(snap), attempt=1, run=lambda *a, **k: ran.append(a), **kw)
+    assert ran == []  # the harness never ran
+
+
+def test_the_disk_check_reads_dockers_root_and_can_be_skipped(tmp_path):
+    snap = tmp_path / "snap.json"
+    snap.write_text("[]")
+    seen = []
+    a = dev.gold_check(SAMPLE, snapshot_file=str(snap), attempt=1, run=_harness(True),
+                       docker=_docker(), disk_usage=_disk(seen=seen))
+    assert a.outcome == dev.PASSED and seen == ["/var/lib/docker"]
+    a = dev.gold_check(SAMPLE, snapshot_file=str(snap), attempt=1, run=_harness(True),
+                       docker=_docker(info=(1, "")), disk_usage=_disk(free_gb=0), enforce_disk=False)
+    assert a.outcome == dev.PASSED  # a remote daemon: no local disk to read
+
+
+@pytest.mark.parametrize("host,enforced", [
+    (None, True), ("unix:///var/run/docker.sock", True), ("tcp://localhost:2375", True),
+    ("tcp://127.0.0.1:2376", True), ("ssh://user@gpu-box", False), ("tcp://10.0.0.7:2375", False),
+])
+def test_disk_check_runs_only_for_a_daemon_on_this_machine(host, enforced):
+    assert dev.disk_check_enforced(host) is enforced
 
 
 def test_gold_check_uses_the_evaluate_call_path_and_deletes_the_patch(tmp_path):
@@ -268,7 +327,7 @@ def test_gold_check_uses_the_evaluate_call_path_and_deletes_the_patch(tmp_path):
     snap.write_text("[]")
     seen = {}
     dev.gold_check(SAMPLE, snapshot_file=str(snap), attempt=2, run=_harness(True, seen=seen),
-                   docker=_docker())
+                   docker=_docker(), disk_usage=_disk())
     cmd = seen["cmd"]
     assert cmd[cmd.index("--dataset_name") + 1] == str(snap)
     assert cmd[cmd.index("--run_id") + 1] == "falcon_dev_gold_dj__dj-1_2"
@@ -348,20 +407,66 @@ async def test_adapter_starts_the_container_by_digest(tmp_path, monkeypatch):
     assert f"swebench/sweb.eval.x86_64.dj_1776_dj-1@{DIGEST}" in run
 
 
-def test_a_pull_failing_for_a_docker_reason_gets_its_retry(tmp_path):
+def test_host_trouble_logs_nothing_and_the_next_run_checks_the_task_again(tmp_path):
     snap = tmp_path / "snap.json"
     snap.write_text("[]")
     pulls = iter([NO_SPACE, None])
 
     def docker(args, env, timeout):
+        if args[0] == "info":
+            return _Proc(0, "/var/lib/docker")
         if args[0] == "pull":
             err = next(pulls)
             return _Proc(1 if err else 0, stderr=err or "")
         return _Proc(0, json.dumps([f"swebench/x@{DIGEST}"]))
 
-    log = dev.CheckLog(tmp_path / "x.checks.jsonl")
-    check = dev.checker(log, lambda iid, n: dev.gold_check(
-        SAMPLE, snapshot_file=str(snap), attempt=n, run=_harness(True), docker=docker))
-    rec = check("dj__dj-1")
-    assert (rec["outcome"], rec["attempts"]) == (dev.PASSED, 2)
-    assert log.attempts["dj__dj-1"][0].reason.startswith("docker pull: failed to register layer")
+    path = tmp_path / "x.checks.jsonl"
+
+    def attempt(iid, n):
+        return dev.gold_check(SAMPLE, snapshot_file=str(snap), attempt=n, run=_harness(True),
+                              docker=docker, disk_usage=_disk())
+
+    with pytest.raises(dev.HostTrouble):
+        dev.checker(dev.CheckLog(path), attempt)("dj__dj-1")
+    assert not path.exists() or path.read_text() == ""  # no log line for host trouble
+    rec = dev.checker(dev.CheckLog(path), attempt)("dj__dj-1")  # the rerun, host fixed
+    assert (rec["outcome"], rec["attempts"]) == (dev.PASSED, 1)
+
+
+def test_log_entries_are_reused_as_recorded(tmp_path):
+    path = tmp_path / "x.checks.jsonl"
+    path.write_text(json.dumps({"id": "a__a-1", "attempt": 1, "outcome": dev.IMAGE_UNAVAILABLE,
+                                "image_digest": None, "reason": "docker pull: old rule text",
+                                "seconds": 1.0, "at": 0.0}) + "\n")
+
+    def attempt(iid, n):
+        raise AssertionError("a logged task must not be checked again")
+
+    assert dev.checker(dev.CheckLog(path), attempt)("a__a-1")["outcome"] == dev.IMAGE_UNAVAILABLE
+
+
+def test_prepare_script_stops_on_host_trouble_without_writing(tmp_path, monkeypatch, capsys):
+    import importlib.util
+    import platform
+
+    spec = importlib.util.spec_from_file_location(
+        "prepare_falcon_dev_tasks", Path(__file__).resolve().parents[1] / "scripts" / "prepare_falcon_dev_tasks.py")
+    prep = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(prep)
+    dev_pool = [_task(f"django__django-{i}", repo="django/django") for i in range(3)]
+    verified = [_task("django__django-v", repo="django/django")]
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(prep, "_revision", lambda name: "rev")
+    monkeypatch.setattr(prep, "_load", lambda name, rev: dev_pool if name == prep.DEV_DATASET else verified)
+    monkeypatch.setattr(prep, "SNAPSHOT_DIR", tmp_path)
+
+    def trouble(*a, **k):
+        raise dev.HostTrouble("docker pull of x failed: no space left on device")
+
+    monkeypatch.setattr(prep.dev, "gold_check", trouble)
+    out = tmp_path / "dev_tasks.json"
+    assert prep.main(["--out", str(out)]) == 2
+    assert "host trouble" in capsys.readouterr().err
+    assert not out.exists() and not dev.blocked_path(out).exists()
+    log = dev.check_log_path(out)
+    assert not log.exists() or log.read_text() == ""

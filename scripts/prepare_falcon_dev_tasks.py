@@ -94,17 +94,27 @@ def main(argv: list[str] | None = None) -> int:
     docker_env = None
     if args.docker_host:
         docker_env = {**os.environ, "DOCKER_HOST": args.docker_host}
+    enforce_disk = dev.disk_check_enforced(args.docker_host)
+    if not enforce_disk:
+        print(f"note: {args.docker_host} is another machine; the {dev.MIN_FREE_GB} GB disk check is skipped")
     log_path = dev.check_log_path(out)
     log = dev.CheckLog(log_path)
 
     def attempt(iid: str, n: int) -> dev.Attempt:
         print(f"  gold check {iid} (attempt {n})...", flush=True)
         a = dev.gold_check(by_id[iid], snapshot_file=str(snapshot.resolve()), attempt=n,
-                           docker_env=docker_env)
+                           docker_env=docker_env, enforce_disk=enforce_disk)
         print(f"    {a.outcome} in {a.seconds:.0f}s" + (f": {a.reason}" if a.reason else ""), flush=True)
         return a
 
-    result = dev.draw(order, verified_counts, dev.checker(log, attempt))
+    try:
+        result = dev.draw(order, verified_counts, dev.checker(log, attempt))
+    except dev.HostTrouble as e:
+        # AC-64: host trouble is not a task outcome. Nothing was logged for
+        # this attempt; fix the host and run again to resume.
+        print(f"stopped: host trouble before a harness run: {e}", file=sys.stderr)
+        print("nothing was logged for this task; fix the host, then rerun the same command", file=sys.stderr)
+        return 2
 
     sources = {
         "development_dataset": {"name": DEV_DATASET, "split": SPLIT, "revision": dev_rev,
@@ -114,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         "python_version": sys.version,
         "arch": platform.machine(),
         "check_log": _rel(log_path),
+        "disk_check": {"min_free_gb": dev.MIN_FREE_GB, "enforced": enforce_disk},
     }
     manifest = dev.build_manifest(
         sources=sources, verified_counts=verified_counts, exclusions=exclusions, result=result,

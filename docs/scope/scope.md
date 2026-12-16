@@ -115,9 +115,9 @@ spec [0004](../specs/0004-falcon-executable-diagnosis/index.md) · code in `src/
     - [x] Replay from records with `analysis/falcon_replay.py`, for both graph policies (AC-7)
     - [x] Prose arm `falcon_prose`: one request, text card, decline, no reproduction or probes; records at schema 9 (AC-1, AC-3). This free text version is replaced by spec 0009, below
     - [ ] One live `falcon` episode on a SWE-bench Live task, then replay of its rounds; the live `falcon_prose` episode waits for spec 0009's prose rework (AC-6, AC-7, AC-12)
-  - [ ] Development tasks and prose contract (spec [0009](../specs/0004-falcon-executable-diagnosis/0009-dev-tasks-prose-contract.md), AC-56 to AC-67)
+  - [x] Development tasks and prose contract (spec [0009](../specs/0004-falcon-executable-diagnosis/0009-dev-tasks-prose-contract.md), AC-56 to AC-67)
     - [x] Prose arm on the graph prompt: same prompt and tool, graph shown as text and never run, ordered card (AC-56 to AC-60)
-    - [ ] Development task draw: exclusions, Verified proportional quotas, hash order, gold check on the episode image, moves, check log, manifest (AC-61 to AC-66)
+    - [x] Development task draw: exclusions, Verified proportional quotas, hash order, gold check on the episode image, moves, check log, manifest (AC-61 to AC-66)
     - [x] Running development tasks from the snapshot file and by image digest (AC-67)
   - [ ] Pinned inputs, separate calibration and scored development tasks, and component comparisons (AC-8, AC-9, AC-10, AC-12)
   - [ ] Paired analyzer, frozen pilot, and conditional continuation to 500 tasks (AC-9, AC-10, AC-11, AC-12)

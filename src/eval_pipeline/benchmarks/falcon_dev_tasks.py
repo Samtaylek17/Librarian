@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 import tempfile
 import time
@@ -22,6 +23,7 @@ from dataclasses import asdict, dataclass, field
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable, Iterable
+from urllib.parse import urlparse
 
 SEED = 20261202
 SET_SIZES = (("calibration", 10), ("scored", 30))
@@ -307,15 +309,52 @@ def check_log_path(out: Path) -> Path:
 
 
 # ── Gold check (AC-64) ───────────────────────────────────────────────────
-# Registry answers meaning the image does not exist, as `docker pull` prints
-# them ("manifest for ... not found: manifest unknown", "pull access denied
-# for ..., repository does not exist").
-IMAGE_MISSING_MARKERS = ("manifest unknown", "pull access denied", "repository does not exist")
+# Registry answers meaning the image does not exist for this host, as
+# `docker pull` prints them ("manifest for ... not found: manifest unknown",
+# "pull access denied for ..., repository does not exist", "no matching
+# manifest for linux/amd64").
+IMAGE_MISSING_MARKERS = ("manifest unknown", "repository does not exist", "pull access denied",
+                         "no matching manifest")
+MIN_FREE_GB = 20
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+class HostTrouble(RuntimeError):
+    """A failure before the harness runs that belongs to the host, not the
+    task (AC-64): preparation stops, no check log line is written, and the
+    next run checks the task again."""
 
 
 def image_missing(stderr: str) -> bool:
     text = (stderr or "").lower()
     return any(m in text for m in IMAGE_MISSING_MARKERS)
+
+
+def disk_check_enforced(docker_host: str | None) -> bool:
+    """The free space check reads the local disk, so it runs only when the
+    daemon is on this machine: no ``--docker-host``, a unix socket, or a
+    loopback address."""
+    if not docker_host:
+        return True
+    url = urlparse(docker_host)
+    return url.scheme == "unix" or (url.hostname or "") in LOCAL_HOSTS
+
+
+def check_disk(docker_env: dict[str, str] | None, docker: Callable, disk_usage: Callable) -> None:
+    """Stop when Docker's root directory has under ``MIN_FREE_GB`` free."""
+    try:
+        info = docker(["info", "--format", "{{.DockerRootDir}}"], docker_env, 60)
+    except subprocess.TimeoutExpired:
+        raise HostTrouble("docker info timed out") from None
+    root = (info.stdout or "").strip()
+    if info.returncode != 0 or not root:
+        raise HostTrouble(f"docker info failed: {(info.stderr or '').strip()[-300:]}")
+    try:
+        free = disk_usage(root).free
+    except OSError as e:
+        raise HostTrouble(f"cannot read free space of {root}: {e}") from None
+    if free < MIN_FREE_GB * 10**9:
+        raise HostTrouble(f"{free / 10**9:.1f} GB free under {root}, below {MIN_FREE_GB} GB")
 
 
 def _docker(args: list[str], env: dict[str, str] | None, timeout: float) -> subprocess.CompletedProcess:
@@ -324,10 +363,14 @@ def _docker(args: list[str], env: dict[str, str] | None, timeout: float) -> subp
 
 def gold_check(sample: dict[str, Any], *, snapshot_file: str, attempt: int,
                docker_env: dict[str, str] | None = None, run: Callable = subprocess.run,
-               docker: Callable = _docker) -> Attempt:
+               docker: Callable = _docker, enforce_disk: bool = True,
+               disk_usage: Callable = shutil.disk_usage) -> Attempt:
     """Pull the episode image, then run the installed harness with the gold
     patch the way ``SWEBenchEvaluator.evaluate()`` does. Nothing is built
-    locally. The gold patch lives only in a temporary predictions file."""
+    locally. The gold patch lives only in a temporary predictions file.
+
+    Raises :class:`HostTrouble` for a failure before the harness that is not
+    a missing image, so the attempt is never logged."""
     from eval_pipeline.benchmarks.swe_bench import SWEBenchEvaluator, harness_command, write_predictions
 
     iid = sample["instance_id"]
@@ -338,16 +381,17 @@ def gold_check(sample: dict[str, Any], *, snapshot_file: str, attempt: int,
         return Attempt(iid, attempt, outcome, digest, (reason or "")[-500:] or None,
                        round(time.monotonic() - t0, 3), time.time())
 
+    if enforce_disk:
+        check_disk(docker_env, docker, disk_usage)
     try:
         pulled = docker(["pull", image], docker_env, GOLD_CHECK_LIMIT)
     except subprocess.TimeoutExpired:
-        return result(HARNESS_ERROR, reason="docker pull timed out")
+        raise HostTrouble(f"docker pull of {image} exceeded {GOLD_CHECK_LIMIT}s") from None
     if pulled.returncode != 0:
-        # Only a registry answer that the image does not exist is final; a
-        # full disk, a stopped daemon, or the network is a Docker error,
-        # retried once like any harness error.
-        outcome = IMAGE_UNAVAILABLE if image_missing(pulled.stderr) else HARNESS_ERROR
-        return result(outcome, reason="docker pull: " + pulled.stderr.strip())
+        err = (pulled.stderr or "").strip()
+        if image_missing(err):
+            return result(IMAGE_UNAVAILABLE, reason="docker pull: " + err)
+        raise HostTrouble(f"docker pull of {image} failed: {err[-500:]}")
     try:
         inspected = docker(["inspect", "--format", "{{json .RepoDigests}}", image], docker_env, 60)
         digests = json.loads(inspected.stdout) if inspected.returncode == 0 else []
@@ -355,7 +399,7 @@ def gold_check(sample: dict[str, Any], *, snapshot_file: str, attempt: int,
         digests = []
     digest = next((d.split("@", 1)[1] for d in digests or [] if d.startswith("swebench/")), None)
     if digest is None:
-        return result(HARNESS_ERROR, reason="no RepoDigests after pull")
+        raise HostTrouble(f"no swebench/ RepoDigests for {image} after pull")
 
     ev = SWEBenchEvaluator(dataset=snapshot_file)
     if docker_env and docker_env.get("DOCKER_HOST"):
