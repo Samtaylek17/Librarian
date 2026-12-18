@@ -33,4 +33,9 @@ servers:
 routing:
   strategy: least_loaded_dynamic
   fallback_local: false   # never fall back to the orchestrator's local docker
-  enable: true
+  # Off on this machine: the worker-N hosts above are placeholders that don't
+  # resolve here, and run_matrix.py loads this file even without --server-pool,
+  # so with routing on every container went to ssh://worker-1 and failed at
+  # once (falcon_dev_calibration_s0, 2026-12-18). Set true only once the hosts
+  # are real.
+  enable: false
