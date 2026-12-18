@@ -54,7 +54,7 @@ CUDA_VISIBLE_DEVICES=1 VLLM_PORT=8001 \
   scripts/serving/vllm_serve_energy.sh
 ```
 
-Set `VLLM_MODEL=mistralai/Devstral-Small-2-24B-Instruct-2512` for the Devstral matrices. Each process must
+Pass `--model mistralai/Devstral-Small-2-24B-Instruct-2512` for the Devstral matrices. Without `--model`, the launcher reads `VLLM_MODEL` from the repo `.env` file, else serves Gemma 4; a `VLLM_MODEL` exported in the shell is ignored. Each process must
 see exactly one GPU. The launcher preserves the experiment's 131,072-token
 context, FP8 model, prefix caching, memory utilization, and parser flags. Its
 stdout/stderr is also retained under `logs/serving/` for anomaly diagnosis.

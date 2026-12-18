@@ -11,14 +11,19 @@
 #
 # Usage:
 #   CUDA_VISIBLE_DEVICES=0 VLLM_PORT=8000 scripts/serving/vllm_serve_energy.sh
+#   CUDA_VISIBLE_DEVICES=0 VLLM_PORT=8000 scripts/serving/vllm_serve_energy.sh \
+#       --model mistralai/Devstral-Small-2-24B-Instruct-2512
+#
+# Model to serve, first match wins; it must be a key of reproduction_lock.json
+# (backbones: Gemma 4 26B A4B FP8 MoE / Devstral Small 2 24B FP8 dense):
+#   1. --model <id>
+#   2. VLLM_MODEL in <repo>/.env (read from the file, not from the shell)
+#   3. RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic
+# A VLLM_MODEL exported in the shell is ignored: a terminal that sourced an old
+# .env must not pick the model. The script says so when the two differ.
 #
 # Env (all optional unless noted, shown with defaults):
 #   VLLM_PORT   (required)                  OpenAI API port to serve on
-#   VLLM_MODEL  RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic
-#                                           model to serve; must be a key of
-#                                           reproduction_lock.json (backbones:
-#                                           Gemma 4 26B A4B FP8 MoE /
-#                                           Devstral Small 2 24B FP8 dense)
 #   REPO_ROOT   <git toplevel>              path to this repository
 #   VLLM_IMAGE  librarian-vllm:0.19.1       image built by build_vllm_image.sh
 #   VLLM_HF_CACHE <repo>/.cache/huggingface checkpoint cache on large storage
@@ -28,13 +33,38 @@
 
 set -euo pipefail
 
+MODEL_ARG=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --model) MODEL_ARG="${2:-}"; [ -n "$MODEL_ARG" ] || { echo "ERROR: --model needs a model id"; exit 1; }; shift 2 ;;
+        --model=*) MODEL_ARG="${1#--model=}"; shift ;;
+        *) echo "ERROR: unknown argument '$1' (the only argument is --model <id>)"; exit 1 ;;
+    esac
+done
+
 if [ -z "${VLLM_PORT:-}" ]; then
     echo "ERROR: VLLM_PORT not set. Use VLLM_PORT=<port> $0"
     exit 1
 fi
 
 REPO_ROOT="${REPO_ROOT:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || pwd)}"
-VLLM_MODEL="${VLLM_MODEL:-RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic}"
+SHELL_MODEL="${VLLM_MODEL:-}"
+ENV_MODEL=""
+if [ -f "$REPO_ROOT/.env" ]; then
+    ENV_MODEL="$(sed -n 's/^[[:space:]]*\(export[[:space:]]\+\)\?VLLM_MODEL=//p' "$REPO_ROOT/.env" \
+        | tail -n 1 | sed 's/[[:space:]]*#.*$//; s/^["'\'']//; s/["'\'']$//')"
+fi
+if [ -n "$MODEL_ARG" ]; then
+    VLLM_MODEL="$MODEL_ARG"; MODEL_SOURCE="--model"
+elif [ -n "$ENV_MODEL" ]; then
+    VLLM_MODEL="$ENV_MODEL"; MODEL_SOURCE="$REPO_ROOT/.env"
+else
+    VLLM_MODEL="RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic"; MODEL_SOURCE="default"
+fi
+if [ -n "$SHELL_MODEL" ] && [ "$SHELL_MODEL" != "$VLLM_MODEL" ]; then
+    echo "NOTE: ignoring VLLM_MODEL=$SHELL_MODEL from the shell; serving $VLLM_MODEL" \
+         "(from $MODEL_SOURCE). Pass --model to serve another locked model."
+fi
 VLLM_IMAGE="${VLLM_IMAGE:-librarian-vllm:0.19.1}"
 VLLM_HF_CACHE="${VLLM_HF_CACHE:-$REPO_ROOT/.cache/huggingface}"
 VLLM_CACHE="${VLLM_CACHE:-$REPO_ROOT/.cache/vllm}"

@@ -35,6 +35,6 @@ scripts/serving/validate_vllm_server.py --base-url http://localhost:8000/v1 --ex
 - Pilot output is not reportable. Leave the image and flags unchanged after the pilot passes.
 - `--no-probe` is only for a dry run.
 - `vllm_with_energy.py` is copied into the image at build time. After editing it, rebuild with `build_vllm_image.sh` and restart workers, or `/energy` stays old and every episode's energy window is invalid (`missing_continuity_identity`). A rebuild changes the image ID that freeze records hold.
-- The serve script takes its model from `VLLM_MODEL`, so a `.env` loaded into the shell overrides the Gemma 4 default. Check it after a model change.
+- The serve script picks its model from `--model`, then `VLLM_MODEL` read from the repo `.env` file, then the Gemma 4 default. A `VLLM_MODEL` exported in the shell is ignored (it prints a note), so a terminal that sourced an old `.env` can't serve a stale model.
 
 _Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._
