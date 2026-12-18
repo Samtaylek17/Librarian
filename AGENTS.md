@@ -13,10 +13,10 @@ Full scope: `docs/scope/scope.md`.
 
 ## Stack
 
-- **Language / Runtime**: Python 3.10 or newer (README uses conda with 3.12)
+- **Language / Runtime**: Python 3.10 or newer (the local `.venv` uses 3.12)
 - **Framework**: OpenHands agents, scored by SWE-bench
 - **Key dependencies**: openhands, openai-agents, swebench below 5, docker, vLLM served outside this env
-- **Package manager**: pip, editable install from pyproject.toml
+- **Package manager**: uv, with `uv.lock` committed; add dependencies with `uv add`, never by hand
 
 ## Build approach
 
@@ -25,8 +25,11 @@ Skateboard (ship the smallest usable comparison first, then grow the same arm).
 ## Commands
 
 ```bash
-# Install
-pip install -e ".[all]"
+# Install (creates .venv from uv.lock)
+uv sync --locked --extra all --extra dev
+
+# Environment (activate .venv and load .env into the shell)
+source .venv/bin/activate && set -a && source .env && set +a
 
 # Serve (one GPU, outside this env)
 CUDA_VISIBLE_DEVICES=0 VLLM_PORT=8000 scripts/serving/vllm_serve_energy.sh
@@ -65,5 +68,6 @@ Stored in `docs/specs/`. Format: `docs/specs/NNNN-title.md`.
 
 - [scripts/serving/AGENTS.md](scripts/serving/AGENTS.md): frozen vLLM image, energy endpoint, and formal run checks
 - [src/eval_pipeline/agents/AGENTS.md](src/eval_pipeline/agents/AGENTS.md): method registry, wakes, and per call energy
+- [configs/experiments/AGENTS.md](configs/experiments/AGENTS.md): run matrices, FALCON study records, and freezes
 
 _Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._

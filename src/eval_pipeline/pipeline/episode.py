@@ -111,6 +111,7 @@ class EpisodeRunner:
         log_dir: str | Path = "logs",
         skip_teardown: bool = False,
         docker_host: str | None = None,
+        episode_records: dict | None = None,
     ):
         self.agent = agent
         self.benchmark = benchmark
@@ -119,6 +120,21 @@ class EpisodeRunner:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self.skip_teardown = skip_teardown
         self.docker_host = docker_host
+        # Spec 0010, AC-81: records added beside the agent's own output after
+        # the agent finished (study freeze, image), never seen by any arm.
+        self.episode_records = dict(episode_records or {})
+
+    def _raw_output(self, raw):
+        if not self.episode_records:
+            return raw
+        if raw is None:
+            return dict(self.episode_records)
+        if isinstance(raw, dict):
+            return {**raw, **self.episode_records}
+        raise TypeError(
+            f"cannot record {sorted(self.episode_records)} beside agent output "
+            f"of type {type(raw).__name__}"
+        )
 
 
     async def run_agent_phase(self, sample: Sample) -> tuple[EpisodeData, str | None]:
@@ -230,7 +246,7 @@ class EpisodeRunner:
                 self.benchmark.resource_limits.as_dict()
                 if getattr(self.benchmark, "resource_limits", None) else None
             ),
-            agent_raw_output=agent_result.raw_output,
+            agent_raw_output=self._raw_output(agent_result.raw_output),
             llm_calls=agent_result.llm_calls or None,
         )
 
@@ -476,7 +492,7 @@ class EpisodeRunner:
                 self.benchmark.resource_limits.as_dict()
                 if getattr(self.benchmark, "resource_limits", None) else None
             ),
-            agent_raw_output=agent_result.raw_output,
+            agent_raw_output=self._raw_output(agent_result.raw_output),
             llm_calls=agent_result.llm_calls or None,
         )
 

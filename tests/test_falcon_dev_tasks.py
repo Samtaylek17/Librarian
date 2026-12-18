@@ -392,7 +392,9 @@ async def test_adapter_starts_the_container_by_digest(tmp_path, monkeypatch):
         returncode = 0
 
         async def communicate(self):
-            return b"", b""
+            # Every inspect answers one image ID, so setup's pin tag check
+            # (spec 0011, AC-82) passes.
+            return b"sha256:" + b"1" * 64, b""
 
     async def fake_exec(*args, **kw):
         ran.append(args)

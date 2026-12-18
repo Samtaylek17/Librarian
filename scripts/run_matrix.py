@@ -39,6 +39,7 @@ PYTHON = os.environ.get("PYTHON", sys.executable)
 
 sys.path.insert(0, str(REPO_ROOT / "src"))
 from eval_pipeline.utils.routing import DispatchRouter  # noqa: E402
+from eval_pipeline.benchmarks import falcon_study as study  # noqa: E402
 
 ALLOWED_FIELDS = {
     "agent", "benchmark", "benchmark_split", "task_id", "task_type", "model",
@@ -54,7 +55,18 @@ ALLOWED_FIELDS = {
     "drop_below_threshold",
     "retrieval_backend", "retrieval_threshold", "retrieval_max_pairs",
     "retrieval_endpoint",
+    # Spec 0010, AC-70 and AC-71.
+    "benchmark_dataset", "falcon_calibration_path",
 }
+
+# Spec 0010, AC-70: every top level key a matrix may carry. ``log_dir`` stays
+# because a published matrix (smoke_baselines.yaml) uses it.
+ALLOWED_TOP_LEVEL = {
+    "title", "description", "base", "matrix", "runs", "source", "images",
+    "agent_fields", "dispatch", "log_dir",
+}
+# Set only through ``agent_fields``, only for this agent (AC-71).
+_AGENT_ONLY_FIELDS = {"falcon_calibration_path": "falcon"}
 
 _BOOL_FIELDS = {"drop_below_threshold", "resource_limits"}
 
@@ -116,8 +128,18 @@ def probe_server(url: str, timeout: float = 5.0) -> dict:
     }
 
 
+def serving_identity(info: dict, frozen: bool = False) -> str | None:
+    """The value workers must share. Under ``--freeze`` (spec 0010, AC-78) it
+    is a hash of the frozen contract fields, so a worker restarted after a
+    docs commit still matches; otherwise the full fingerprint."""
+    if frozen:
+        return study.contract_hash(study.serving_contract(info))
+    return info.get("fingerprint")
+
+
 def validate_server_pool(
     servers: list[dict], expected_model: str | None = None,
+    frozen: "study.FrozenStudy | None" = None,
 ) -> str:
     if not servers:
         raise ValueError("no server fingerprints were collected")
@@ -132,8 +154,11 @@ def validate_server_pool(
             r"[0-9a-f]{64}", fingerprint,
         ):
             errors.append(f"{url}: missing or invalid experiment fingerprint")
-        else:
+        elif frozen is None:
             fingerprints.add(fingerprint)
+        if frozen is not None:
+            fingerprints.add(serving_identity(info, frozen=True))
+            errors.extend(frozen.check_worker(url, info))
         if info.get("gpu_count") != 1:
             errors.append(f"{url}: expected one GPU, found {info.get('gpu_count')!r}")
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", info.get("image_digest", "")):
@@ -142,7 +167,8 @@ def validate_server_pool(
             r"[0-9a-f]{40}", info.get("repository_commit", ""),
         ):
             errors.append(f"{url}: repository commit is not a full commit SHA")
-        if info.get("repository_dirty") is not False:
+        # Under --freeze the frozen scripts tree check above replaces this.
+        if frozen is None and info.get("repository_dirty") is not False:
             errors.append(f"{url}: repository working tree is dirty")
         revision = info.get("model_revision")
         if not isinstance(revision, str) or not re.fullmatch(
@@ -176,6 +202,7 @@ def is_url_healthy(
     url: str,
     timeout: float = 5.0,
     expected_fingerprint: str | None = None,
+    frozen: bool = False,
 ) -> bool:
     probe = url.rstrip("/") + "/models"
     try:
@@ -185,7 +212,7 @@ def is_url_healthy(
         if expected_fingerprint is not None:
             root_url = url.rstrip("/").removesuffix("/v1")
             info = _get_json(f"{root_url}/experiment-info", timeout=timeout)
-            return info.get("fingerprint") == expected_fingerprint
+            return serving_identity(info, frozen) == expected_fingerprint
         return True
     except Exception:
         return False
@@ -215,7 +242,8 @@ def _capture_git_state(repo_root: Path) -> dict:
 def write_manifest(*, spec: dict, spec_path: str, args, urls: list[str],
                    runs: list[dict], root_log: Path,
                    servers: list[dict] | None = None,
-                   serving_fingerprint: str | None = None) -> Path:
+                   serving_fingerprint: str | None = None,
+                   study_freeze_digest: str | None = None) -> Path:
     import json as _json
     import time as _time
     manifest_path = root_log / "_manifest.json"
@@ -246,6 +274,15 @@ def write_manifest(*, spec: dict, spec_path: str, args, urls: list[str],
             "entire matrix."
         )
 
+    # Spec 0010, AC-78: a resume runs under the freeze it started under.
+    previous_freeze = data.get("study_freeze_digest")
+    if data.get("dispatch_runs") and previous_freeze != study_freeze_digest:
+        raise SystemExit(
+            "Refusing to resume under a different freeze: manifest has "
+            f"{previous_freeze}, this dispatch has {study_freeze_digest}. Use a "
+            "new log directory."
+        )
+
     data.setdefault("title", spec.get("title") or Path(spec_path).stem)
     desc = spec.get("description")
     if desc and "description" not in data:
@@ -255,6 +292,8 @@ def write_manifest(*, spec: dict, spec_path: str, args, urls: list[str],
     data.setdefault("dispatch_runs", [])
     if serving_fingerprint:
         data.setdefault("serving_fingerprint", serving_fingerprint)
+    if study_freeze_digest:
+        data.setdefault("study_freeze_digest", study_freeze_digest)
     if servers:
         data.setdefault(
             "reproduction_status",
@@ -277,14 +316,47 @@ def write_manifest(*, spec: dict, spec_path: str, args, urls: list[str],
     return manifest_path
 
 
+def _check_fields(fields, where: str) -> None:
+    for field in fields:
+        if field == "image_digest":
+            sys.exit(f"'image_digest' is not allowed in {where}: give per task "
+                     "digests in the top level 'images' map (spec 0010, AC-70).")
+        if field in _AGENT_ONLY_FIELDS:
+            sys.exit(f"'{field}' is not allowed in {where}: set it with "
+                     f"agent_fields.{_AGENT_ONLY_FIELDS[field]} (spec 0010, AC-71).")
+        if field not in ALLOWED_FIELDS:
+            sys.exit(f"Unknown {where} field '{field}'. Allowed: {sorted(ALLOWED_FIELDS)}")
+
+
+def _check_top_level(spec: dict) -> None:
+    """Spec 0010, AC-70 and AC-73: top level keys and their shapes."""
+    unknown = sorted(set(spec) - ALLOWED_TOP_LEVEL)
+    if unknown:
+        sys.exit(f"Unknown top level matrix key(s) {unknown}. Allowed: "
+                 f"{sorted(ALLOWED_TOP_LEVEL)}")
+    if "source" in spec:
+        source = spec["source"]
+        if not isinstance(source, dict) or source.get("set") not in ("calibration", "scored"):
+            sys.exit("source.set must be 'calibration' or 'scored'")
+    if "dispatch" in spec:
+        d = spec["dispatch"]
+        if (not isinstance(d, dict) or set(d) != {"group_by", "order_seed"}
+                or d.get("group_by") != "task_id"
+                or not isinstance(d.get("order_seed"), int)
+                or isinstance(d.get("order_seed"), bool)):
+            sys.exit("dispatch must be {group_by: task_id, order_seed: <integer>}")
+
+
 def expand_spec(spec: dict) -> list[dict]:
+    if not isinstance(spec, dict):
+        sys.exit("A matrix spec must be a mapping")
+    _check_top_level(spec)
     base = dict(spec.get("base") or {})
     matrix = spec.get("matrix") or {}
     explicit = spec.get("runs") or []
 
-    for field in list(base) + list(matrix):
-        if field not in ALLOWED_FIELDS:
-            sys.exit(f"Unknown spec field '{field}'. Allowed: {sorted(ALLOWED_FIELDS)}")
+    _check_fields(base, "base")
+    _check_fields(matrix, "matrix")
 
     runs: list[dict] = []
     if matrix:
@@ -295,9 +367,7 @@ def expand_spec(spec: dict) -> list[dict]:
             runs.append(run)
 
     for override in explicit:
-        for field in override:
-            if field not in ALLOWED_FIELDS:
-                sys.exit(f"Unknown run field '{field}'.")
+        _check_fields(override, "run")
         run = dict(base)
         run.update(override)
         runs.append(run)
@@ -306,6 +376,47 @@ def expand_spec(spec: dict) -> list[dict]:
         missing = [f for f in ("agent", "benchmark", "task_id") if f not in r]
         if missing:
             sys.exit(f"Run is missing required fields {missing}: {r}")
+
+    # Spec 0010, AC-71: per agent fields, applied after expansion.
+    agent_fields = spec.get("agent_fields")
+    if agent_fields is not None:
+        if not isinstance(agent_fields, dict):
+            sys.exit("agent_fields must map an agent to {field: value}")
+        agents = {r["agent"] for r in runs}
+        for agent, fields in agent_fields.items():
+            if agent not in agents:
+                sys.exit(f"agent_fields names agent '{agent}', which is not in the matrix")
+            if not isinstance(fields, dict):
+                sys.exit(f"agent_fields.{agent} must map a field to a value")
+            for field in fields:
+                if field == "image_digest" or field not in ALLOWED_FIELDS:
+                    sys.exit(f"agent_fields.{agent} has field '{field}', which is not allowed")
+                owner = _AGENT_ONLY_FIELDS.get(field)
+                if owner is not None and owner != agent:
+                    sys.exit(f"'{field}' may be set only for agent '{owner}', not '{agent}'")
+        for r in runs:
+            r.update(agent_fields.get(r["agent"]) or {})
+
+    # Spec 0010, AC-70: each run started by its task's digest.
+    images = spec.get("images")
+    if images is not None:
+        if not isinstance(images, dict):
+            sys.exit("images must map task_id to 'sha256:<64 hex>'")
+        task_ids = {r["task_id"] for r in runs}
+        if set(images) != task_ids:
+            extra = sorted(set(images) - task_ids)
+            missing = sorted(task_ids - set(images))
+            sys.exit(f"images keys differ from the task list: not in the matrix {extra}, "
+                     f"without a digest {missing}")
+        for task, digest in images.items():
+            if not isinstance(digest, str) or not study.DIGEST_RE.fullmatch(digest):
+                sys.exit(f"images.{task}: {digest!r} is not 'sha256:<64 hex>'")
+        for r in runs:
+            r["image_digest"] = images[r["task_id"]]
+
+    # Spec 0010, AC-73: group runs by task in a seeded order, once.
+    if spec.get("dispatch"):
+        runs = study.grouped_order(runs, spec["dispatch"]["order_seed"])
     return runs
 
 
@@ -445,6 +556,44 @@ def pick_next_undone(
     return None
 
 
+def pick_next_grouped(
+    plan: list[tuple[int, dict]],
+    root_log: Path,
+    in_progress: set[str],
+    attempts: dict[str, int],
+    max_attempts: int,
+    owners: dict[str, str],
+    url: str,
+) -> tuple[int, dict] | None:
+    """Spec 0010, AC-73: finish the groups this worker owns (a retry stays
+    here), then claim the next group no live worker owns. A group left half
+    done by a lost worker or an earlier session has no owner, so the next
+    claim runs its remaining runs. Call under the dispatch lock."""
+    def undone(run: dict) -> bool:
+        rid = _run_id(run)
+        return (rid not in in_progress
+                and attempts.get(rid, 0) < max_attempts
+                and not already_done(run_log_dir(root_log, run)))
+
+    for idx, run in plan:
+        if owners.get(run["task_id"]) == url and undone(run):
+            return idx, run
+    for idx, run in plan:
+        if run["task_id"] not in owners and undone(run):
+            owners[run["task_id"]] = url
+            return idx, run
+    return None
+
+
+def release_groups(owners: dict[str, str] | None, url: str) -> None:
+    """Free every group this worker owns, so another worker can finish it."""
+    if owners is None:
+        return
+    for task, owner in list(owners.items()):
+        if owner == url:
+            del owners[task]
+
+
 def _all_idle_and_done(plan, root_log, in_progress, attempts, max_attempts,
                        eval_pending: int = 0) -> bool:
     if in_progress:
@@ -543,20 +692,27 @@ def worker_loop(url: str, plan: list[tuple[int, dict]],
                 reset_before: bool = False,
                 router: DispatchRouter | None = None,
                 max_attempts: int = 3,
-                serving_fingerprint: str | None = None) -> None:
+                serving_fingerprint: str | None = None,
+                frozen: bool = False) -> None:
     counter = state["counter"]
     in_progress: set[str] = state["in_progress"]
     attempts: dict[str, int] = state["attempts"]
     unhealthy_urls: set[str] = state["unhealthy_urls"]
     unhealthy_since: float | None = None
+    owners: dict[str, str] | None = state.get("group_owner")
 
     while True:
         if state.get("fatal_error"):
             return
-        if not is_url_healthy(url, expected_fingerprint=serving_fingerprint):
+        if not is_url_healthy(url, expected_fingerprint=serving_fingerprint,
+                              frozen=frozen):
+            with lock:
+                release_groups(owners, url)
             if serving_fingerprint is not None:
                 try:
-                    current = probe_server(url)["experiment_info"].get("fingerprint")
+                    current = serving_identity(
+                        probe_server(url)["experiment_info"], frozen,
+                    )
                 except Exception:
                     current = None
                 if current is not None and current != serving_fingerprint:
@@ -594,13 +750,21 @@ def worker_loop(url: str, plan: list[tuple[int, dict]],
             unhealthy_since = None
 
         with lock:
-            picked = pick_next_undone(
-                plan, root_log, in_progress, attempts, max_attempts,
-            )
+            if owners is not None:
+                picked = pick_next_grouped(
+                    plan, root_log, in_progress, attempts, max_attempts,
+                    owners, url,
+                )
+            else:
+                picked = pick_next_undone(
+                    plan, root_log, in_progress, attempts, max_attempts,
+                )
             if picked is None:
-                if not in_progress and state.get("eval_pending", 0) == 0:
+                if _all_idle_and_done(
+                    plan, root_log, in_progress, attempts, max_attempts,
+                    eval_pending=state.get("eval_pending", 0),
+                ):
                     return
-                pass
             else:
                 idx, run = picked
                 rid = _run_id(run)
@@ -674,7 +838,7 @@ def worker_loop(url: str, plan: list[tuple[int, dict]],
             rc != 0
             and rc != 3
             and not is_url_healthy(
-                url, expected_fingerprint=serving_fingerprint,
+                url, expected_fingerprint=serving_fingerprint, frozen=frozen,
             )
         )
 
@@ -712,6 +876,7 @@ def worker_loop(url: str, plan: list[tuple[int, dict]],
                 # resources and serving quiescence and restarts the matrix.
                 counter["quarantined"] = counter.get("quarantined", 0) + 1
                 unhealthy_urls.add(url)
+                release_groups(owners, url)
                 print(f"[QUARANTINE {idx:>4d}] {rid}  url={url}  log={stdout_log}  "
                       f"eval_queued={queued_eval}  — worker retired; reconcile "
                       f"labeled Docker resources (label eval_pipeline.falcon.episode) "
@@ -793,6 +958,11 @@ def main() -> int:
                          "docker churn. Single-shot inline eval has been "
                          "removed. Recommend 4–8 on a 24-core box; 1–2 to "
                          "reduce docker host load.")
+    ap.add_argument("--freeze", default=None,
+                    help="A FALCON freeze record (spec 0010). Verifies code, "
+                         "matrix, base, snapshot, table, harness, prefix "
+                         "reset, and every worker against it before any "
+                         "episode starts. There is no override.")
     args = ap.parse_args()
 
     if os.environ.get("FALCON_CAPTURE_PARITY") == "1":
@@ -806,6 +976,37 @@ def main() -> int:
 
     spec = yaml.safe_load(Path(args.spec).read_text())
     runs = expand_spec(spec)
+
+    # Spec 0010, AC-78 and AC-80: a frozen dispatch, checked before anything.
+    frozen: study.FrozenStudy | None = None
+    source_set = (spec.get("source") or {}).get("set")
+    if args.freeze:
+        if args.no_probe:
+            sys.exit("--no-probe is refused with --freeze: every worker is checked")
+        try:
+            frozen = study.FrozenStudy(REPO_ROOT, Path(args.freeze))
+            problems = frozen.check_dispatch(
+                spec=spec, spec_path=Path(args.spec),
+                reset_prefix_cache=args.reset_prefix_cache,
+            )
+        except study.StudyError as exc:
+            sys.exit(f"Freeze check failed: {exc}")
+        if source_set == "scored" and not frozen.is_study:
+            problems.append("a scored matrix needs --freeze pointing at a study "
+                            f"freeze; {args.freeze} is a code freeze")
+        if problems:
+            sys.exit("Freeze check failed (frozen vs current):\n  - "
+                     + "\n  - ".join(problems))
+        freeze_arg = study.study_freeze_arg(
+            frozen.record, study.sha256_file(Path(args.spec)),
+        )
+        for run in runs:
+            run["study_freeze"] = freeze_arg
+        print(f"[FREEZE] {args.freeze} {frozen.digest}: code, matrix, base, "
+              "snapshot, harness, and prefix reset match")
+    elif source_set == "scored":
+        sys.exit("A scored matrix is refused without --freeze pointing at a "
+                 "study freeze (spec 0010, AC-80).")
     if args.only_agent:
         runs = [run for run in runs if run["agent"] == args.only_agent]
         if not runs:
@@ -840,7 +1041,9 @@ def main() -> int:
                 f"fingerprint={info.get('fingerprint')}"
             )
         try:
-            serving_fingerprint = validate_server_pool(servers, expected_model)
+            serving_fingerprint = validate_server_pool(
+                servers, expected_model, frozen=frozen,
+            )
         except ValueError as exc:
             sys.exit(str(exc))
 
@@ -868,6 +1071,9 @@ def main() -> int:
     print(f"  log_dir:   {root_log}")
     print(f"  tmp_log:   {tmp_log}")
     print(f"  picker:    disk-driven re-scan (auto-retries missing logs)")
+    if spec.get("dispatch"):
+        print(f"  dispatch:  grouped by task, order seed "
+              f"{spec['dispatch']['order_seed']} (one worker runs a task's runs)")
     print(f"  max attempts/run: {args.max_attempts}")
     if router is not None:
         print(f"  servers:   {len(router.servers)} pool, {router.total_slots} total slots")
@@ -886,6 +1092,7 @@ def main() -> int:
         spec=spec, spec_path=args.spec, args=args,
         urls=urls, runs=runs, root_log=root_log,
         servers=servers, serving_fingerprint=serving_fingerprint,
+        study_freeze_digest=frozen.digest if frozen else None,
     )
     print(f"  manifest:  {manifest_path}")
 
@@ -899,6 +1106,8 @@ def main() -> int:
         "eval_pending": 0,
         "eval_pool": None,
         "fatal_error": None,
+        # Spec 0010, AC-73: task -> owning worker URL, for grouped dispatch.
+        "group_owner": {} if spec.get("dispatch") else None,
     }
     # Two-phase (agent → eval pool) is mandatory; --eval-pool-size is
     # validated >= 1 above, so the eval pool is always built.
@@ -937,7 +1146,7 @@ def main() -> int:
             target=worker_loop,
             args=(u, plan, root_log, tmp_log, lock, state,
                   args.reset_prefix_cache, router, args.max_attempts,
-                  serving_fingerprint),
+                  serving_fingerprint, frozen is not None),
             daemon=False,
         )
         t.start()

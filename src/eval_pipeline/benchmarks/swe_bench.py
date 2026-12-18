@@ -13,6 +13,7 @@ from typing import Any
 from eval_pipeline.benchmarks.base import (
     BenchmarkEvaluator, EvalConfig, EvalResult, InfraFailure, Sample,
 )
+from eval_pipeline.benchmarks._swebench_resource_patch import PIN_CHECK_FILE
 from eval_pipeline.benchmarks.resources import ResourceLimits
 
 
@@ -26,6 +27,25 @@ def _get_image_name(task_id: str, image_digest: str | None = None) -> str:
     safe_id = task_id.replace("__", "_1776_")
     repo = f"swebench/sweb.eval.{arch}.{safe_id}"
     return f"{repo}@{image_digest}" if image_digest else f"{repo}:latest"
+
+
+_DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def pin_reference(task_id: str, image_digest: str) -> tuple[str, str]:
+    """The harness repository and the digest named local tag (spec 0011).
+
+    The repository follows the harness rule (``TestSpec.instance_image_key``):
+    lowercased, ``__`` replaced by ``_1776_``. A task ID that isn't lowercase is
+    refused, so the agent's image name (not lowercased) and the harness name
+    can never refer to different repositories (AC-90).
+    """
+    if not _DIGEST_RE.fullmatch(image_digest or ""):
+        raise ValueError(f"image digest must be sha256:<64 hex>, got {image_digest!r}")
+    if task_id != task_id.lower():
+        raise ValueError(f"pinned task ID must be lowercase, got {task_id!r}")
+    repo = f"swebench/sweb.eval.{_get_arch()}.{task_id.replace('__', '_1776_')}"
+    return repo, "pin-" + image_digest.removeprefix("sha256:")
 
 
 # Runs the installed harness as __main__ after installing the docker-SDK
@@ -82,7 +102,7 @@ class SWEBenchEvaluator(BenchmarkEvaluator):
     ):
         # ``dataset`` is a hub name or a snapshot file path; ``image_digest``
         # pins the container image (spec 0009, AC-67).
-        if image_digest is not None and not re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest):
+        if image_digest is not None and not _DIGEST_RE.fullmatch(image_digest):
             raise ValueError(f"image digest must be sha256:<64 hex>, got {image_digest!r}")
         if is_local_dataset(dataset):
             # The harness runs in a temporary cwd: pass it an absolute path.
@@ -159,7 +179,40 @@ class SWEBenchEvaluator(BenchmarkEvaluator):
             raise RuntimeError(f"Failed to start container: {err}")
 
         self._containers[sample.id] = container
+        if self.image_digest:
+            # Catch image trouble on the agent's host before the agent runs
+            # (spec 0011, AC-82); grading prepares its own tag (AC-83).
+            await self._ensure_pin_tag(sample, pull_if_missing=False)
         return container, "/testbed"
+
+    async def _ensure_pin_tag(self, sample: Sample, *, pull_if_missing: bool) -> str:
+        """Point ``<repository>:pin-<hex>`` at the pinned image on this host.
+
+        Returns the expected image ID, computed here from scratch; it belongs to
+        this Docker host and this phase only (spec 0011, AC-82, AC-83). Never
+        reads or writes ``:latest``.
+        """
+        repo, tag = pin_reference(sample.id, self.image_digest)
+        ref = f"{repo}@{self.image_digest}"
+        pin = f"{repo}:{tag}"
+        env = self._docker_env()
+        rc, out, err = await _docker_out("image", "inspect", "--format", "{{.Id}}", ref, env=env)
+        if rc != 0 and pull_if_missing:
+            print(f"  [swebench] pinned image not local, pulling {ref}")
+            rc, _, err = await _docker_out("pull", ref, env=env)
+            if rc != 0:
+                raise InfraFailure(f"pull of pinned image {ref} failed: {err.strip()}")
+            rc, out, err = await _docker_out("image", "inspect", "--format", "{{.Id}}", ref, env=env)
+        if rc != 0 or not out.strip():
+            raise InfraFailure(f"inspect of pinned image {ref} failed: {err.strip()}")
+        expected = out.strip()
+        rc, _, err = await _docker_out("tag", expected, pin, env=env)
+        if rc != 0:
+            raise InfraFailure(f"docker tag {pin} failed: {err.strip()}")
+        rc, out, err = await _docker_out("image", "inspect", "--format", "{{.Id}}", pin, env=env)
+        if rc != 0 or out.strip() != expected:
+            raise InfraFailure(f"{pin} points at {out.strip() or err.strip()!r}, not {expected}")
+        return expected
 
     def _docker_env(self) -> dict[str, str] | None:
         import os
@@ -180,10 +233,19 @@ class SWEBenchEvaluator(BenchmarkEvaluator):
             write_predictions(pred_path, sample.id, patch)
 
             run_id = f"eval_{uuid.uuid4().hex[:8]}"
+            # Pinned runs grade on the digest named tag (spec 0011, AC-83);
+            # unpinned runs keep today's command exactly (AC-86).
+            pinned_id: str | None = None
+            extra: tuple[str, ...] = ()
+            if self.image_digest:
+                pinned_id = await self._ensure_pin_tag(sample, pull_if_missing=True)
+                _, tag = pin_reference(sample.id, self.image_digest)
+                extra = ("--namespace", "swebench", "--instance_image_tag", tag,
+                         "--cache_level", "instance")
             cmd = harness_command(
                 pred_path=pred_path, run_id=run_id, dataset=self.dataset,
                 split=self.split, instance_id=sample.id,
-                test_timeout=self.eval_config.test_timeout,
+                test_timeout=self.eval_config.test_timeout, extra=extra,
             )
 
             print(f"  Running swebench harness for {sample.id}...")
@@ -192,23 +254,34 @@ class SWEBenchEvaluator(BenchmarkEvaluator):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=tmpdir,
-                env=self.harness_env(),
+                env=self.harness_env(pinned_image_id=pinned_id),
             )
+            timed_out = False
             try:
                 stdout, stderr = await asyncio.wait_for(
                     proc.communicate(),
                     timeout=self.eval_config.timeout,
                 )
             except asyncio.TimeoutError:
+                timed_out = True
                 try:
                     proc.kill()
                     await proc.wait()
                 except Exception:
                     pass
+
+            # Before any return path (spec 0011, AC-85): a pinned grade we
+            # can't prove ran on the pinned image is an InfraFailure.
+            pin_md: dict = {}
+            if pinned_id is not None:
+                pin_md["image"] = self._read_pin_check(tmpdir_path, pinned_id)
+
+            if timed_out:
                 return EvalResult(
                     score=0.0, passed=False,
                     raw_output=f"Harness timed out after "
                                f"{self.eval_config.timeout}s",
+                    **({"metadata": dict(pin_md)} if pin_md else {}),
                 )
 
             if proc.returncode != 0:
@@ -216,6 +289,7 @@ class SWEBenchEvaluator(BenchmarkEvaluator):
                 return EvalResult(
                     score=0.0, passed=False,
                     raw_output=f"Harness failed (rc={proc.returncode}): {err}",
+                    **({"metadata": dict(pin_md)} if pin_md else {}),
                 )
 
             #      test_output.txt — verbatim stdout of the project's
@@ -263,9 +337,10 @@ class SWEBenchEvaluator(BenchmarkEvaluator):
                         "No report found (neither per-instance nor "
                         f"summary). stdout: {stdout.decode()[-2000:]}"
                     ),
+                    **({"metadata": dict(pin_md)} if pin_md else {}),
                 )
 
-            metadata: dict = {}
+            metadata: dict = dict(pin_md)
             if per_instance is not None:
                 metadata["per_instance_report"] = per_instance
                 metadata["tests_status"] = (
@@ -307,7 +382,23 @@ class SWEBenchEvaluator(BenchmarkEvaluator):
                 metadata=metadata,
             )
 
-    def harness_env(self) -> dict[str, str]:
+    def _read_pin_check(self, tmpdir: Path, expected: str) -> dict:
+        """The harness check file as ``eval_metadata.image`` (spec 0011, AC-85)."""
+        path = tmpdir / PIN_CHECK_FILE
+        try:
+            check = json.loads(path.read_text())
+        except (OSError, ValueError) as e:
+            raise InfraFailure(
+                f"pinned grade unproven: no readable {PIN_CHECK_FILE} ({e})") from e
+        seen = check.get("seen")
+        if seen is None or seen != check.get("expected") or check.get("expected") != expected:
+            raise InfraFailure(
+                f"pinned grade refused: image {check.get('reference')!r} is {seen!r}, "
+                f"expected {expected}")
+        return {"reference": check.get("reference"), "digest": self.image_digest,
+                "expected": expected, "image_id": seen}
+
+    def harness_env(self, pinned_image_id: str | None = None) -> dict[str, str]:
         import os as _os
         harness_env = _os.environ.copy()
         # Carry resource limits across the process boundary (read back by
@@ -321,6 +412,9 @@ class SWEBenchEvaluator(BenchmarkEvaluator):
         )
         if self.docker_host:
             harness_env["DOCKER_HOST"] = self.docker_host
+        if pinned_image_id is not None:
+            # Read only by the harness bootstrap check (spec 0011, AC-84).
+            harness_env["EVAL_PINNED_IMAGE_ID"] = pinned_image_id
         return harness_env
 
     async def teardown(self, sample: Sample) -> None:
@@ -451,3 +545,13 @@ async def _docker(*args: str, env: dict[str, str] | None = None) -> None:
         env=env,
     )
     await proc.communicate()
+
+
+async def _docker_out(*args: str, env: dict[str, str] | None = None) -> tuple[int, str, str]:
+    proc = await asyncio.create_subprocess_exec(
+        "docker", *args,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        env=env,
+    )
+    out, err = await proc.communicate()
+    return proc.returncode, out.decode(), err.decode()

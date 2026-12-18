@@ -93,6 +93,26 @@ async def cmd_run(args):
     from eval_pipeline.extractors import default_extractors
     from eval_pipeline.pipeline.episode import EpisodeRunner
 
+    # Spec 0010, AC-81: a frozen dispatch's record, checked before anything runs.
+    episode_records: dict = {}
+    if getattr(args, "study_freeze", None):
+        from eval_pipeline.benchmarks import falcon_study
+        from eval_pipeline.benchmarks.swe_bench import _get_image_name
+        try:
+            freeze = falcon_study.parse_study_freeze(args.study_freeze)
+        except falcon_study.StudyError as e:
+            print(f"Error: {e}")
+            return 1
+        if args.benchmark != "swe_bench" or not args.image_digest:
+            print("Error: --study-freeze needs --benchmark swe_bench and --image-digest "
+                  "(every study run starts its image by digest)")
+            return 1
+        episode_records = {
+            "study_freeze": freeze,
+            "image": {"reference": _get_image_name(args.task_id, args.image_digest),
+                      "digest": args.image_digest},
+        }
+
     agent_kwargs = {}
     if args.model:
         agent_kwargs["model"] = args.model
@@ -157,6 +177,7 @@ async def cmd_run(args):
         log_dir=args.log_dir,
         skip_teardown=args.skip_teardown,
         docker_host=args.docker_host,
+        episode_records=episode_records,
     )
 
     if getattr(args, "eval_timeout", None) is not None:
@@ -320,6 +341,10 @@ def main():
                             help="Frozen FALCON probe cost table for the ranked "
                                  "arm (`falcon`); without it every cost family "
                                  "uses the 60 s cold start estimate")
+    run_parser.add_argument("--study-freeze", default=None,
+                            help="Set by run_matrix.py --freeze (spec 0010, AC-81): one JSON "
+                                 "object {record, version, digest, matrix_sha256}, recorded as "
+                                 "agent_raw_output.study_freeze with agent_raw_output.image.")
     run_parser.add_argument("--stuck-rollback-turns", type=int, default=None,
                             help="If set, on stuck-detection roll back N "
                                  "turns and retry instead of terminate "

@@ -18,8 +18,8 @@ HyperAgent's Executor to see whether it generalizes past code navigation.
 ## Setup
 
 ```bash
-conda create -n swe python=3.12 -y && conda activate swe
-pip install -e ".[all]"            # SWE-bench Verified + Live (or ".[swe-bench]" / ".[dev]")
+uv sync --locked --extra all --extra dev   # creates .venv from uv.lock (or --extra swe-bench / --extra dev)
+source .venv/bin/activate
 cp .env.example .env               # then edit; `set -a; source .env; set +a`
 ```
 

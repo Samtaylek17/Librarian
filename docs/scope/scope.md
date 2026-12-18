@@ -119,7 +119,12 @@ spec [0004](../specs/0004-falcon-executable-diagnosis/index.md) · code in `src/
     - [x] Prose arm on the graph prompt: same prompt and tool, graph shown as text and never run, ordered card (AC-56 to AC-60)
     - [x] Development task draw: exclusions, Verified proportional quotas, hash order, gold check on the episode image, moves, check log, manifest (AC-61 to AC-66)
     - [x] Running development tasks from the snapshot file and by image digest (AC-67)
-  - [ ] Pinned inputs, separate calibration and scored development tasks, and component comparisons (AC-8, AC-9, AC-10, AC-12)
+  - [ ] Pinned inputs, separate calibration and scored development tasks, and component comparisons (AC-8, AC-9, AC-10, AC-12); setup and freeze follow spec [0010](../specs/0004-falcon-executable-diagnosis/0010-study-setup-freeze.md), AC-68 to AC-81
+    - [x] Gemma 4 as the study model, and generated matrices with the explicit base, `images` map, and `agent_fields` (AC-68 to AC-72); debug run on sphinx 7350 started the agent container by digest
+    - [x] Freeze records, the `run_matrix.py --freeze` preflight, episode freeze records, and grouped dispatch (AC-73, AC-74, AC-78, AC-80, AC-81)
+    - [x] Study freeze with the calibration stopping rule and the invalid JSON gate, plus Verified pins by registry query (AC-75 to AC-77, AC-79)
+    - [ ] Grading on the pinned image: digest named `pin-` tag, harness check and record, study freeze refusal, before freeze 1 (spec [0011](../specs/0004-falcon-executable-diagnosis/0011-grading-pinned-image.md), AC-82 to AC-90)
+    - [ ] Run it: freeze 1, calibration passes, cost table, freeze 2, then the 30 scored tasks on all five arms (AC-74 to AC-77)
   - [ ] Paired analyzer, frozen pilot, and conditional continuation to 500 tasks (AC-9, AC-10, AC-11, AC-12)
 - [ ] Verify it: `/check verify FALCON executable diagnosis`
 - [ ] Test it: `/test FALCON executable diagnosis`
