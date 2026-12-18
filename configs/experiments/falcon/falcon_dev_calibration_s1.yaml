@@ -1,0 +1,54 @@
+title: falcon_dev_calibration_s1
+description: 'FALCON development calibration pass s1 (spec 0010, AC-72, AC-76): 10 calibration tasks, falcon_graph, seed 1.'
+source:
+  manifest: configs/experiments/falcon/dev_tasks.json
+  manifest_digest: sha256:ba3096c4f083d9c1c78155df808f82ed8955f1b93882673e1f80043dd2edbad1
+  set: calibration
+base:
+  benchmark: swe_bench
+  model: RedHatAI/gemma-4-26B-A4B-it-FP8-dynamic
+  max_observation_length: 30000
+  max_iterations: 1000
+  run_timeout: 36000
+  bash_timeout: 1800
+  eval_timeout: 1800
+  limit_cpus: 4.0
+  limit_memory: 16g
+  limit_memory_swap: 16g
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 64
+  min_p: 0.0
+  presence_penalty: 0.0
+  repetition_penalty: 1.0
+  benchmark_dataset: configs/experiments/falcon/swe_bench_test_e48e2bd1e9fecd5bbd641e9414ac59da9f2e69f6.json
+matrix:
+  task_id:
+  - django__django-11177
+  - django__django-11383
+  - django__django-13162
+  - django__django-13354
+  - django__django-14471
+  - matplotlib__matplotlib-25667
+  - scikit-learn__scikit-learn-10777
+  - sphinx-doc__sphinx-7350
+  - sympy__sympy-12472
+  - sympy__sympy-18273
+  seed:
+  - 1
+  agent:
+  - falcon_graph
+images:
+  django__django-13162: sha256:f71d4a91eb2fc8518c34333a38f48961f5cbb169eedf4495c419126aa905a987
+  django__django-11177: sha256:925ef73ae446cab2be7a60181daa6293b3f58913f061b1225cd3cfa613d0434b
+  django__django-14471: sha256:cd48875c92154e20fcf74f45767a10f780c07af09047ef6a59a27026d052ea30
+  django__django-13354: sha256:959aebfbf5f5a5f306310d34722ccba570328fa670691862351274976e7a6117
+  django__django-11383: sha256:1c01155fc838c1807df6e1b3de7d7c8cbee3588d7a5da765f29b34c8d24cfbca
+  sympy__sympy-12472: sha256:25ae18561d718fe3113a5399dc0a825483775ebd02997fe794446b474d8a0216
+  sympy__sympy-18273: sha256:3ab061431bb2580b2b96b7bac4384d2b9253501fdd282ff01ae56737086a1619
+  matplotlib__matplotlib-25667: sha256:f789e0cccd45698a53bb3bd8377ca2a11685ad2f4b3f3547fe02d451feba338c
+  scikit-learn__scikit-learn-10777: sha256:8c05822060b17dc842987a34df6e250d36b33b5c95a2a1c6a3bcf46f22361b9d
+  sphinx-doc__sphinx-7350: sha256:60fc6c85392d2ea11ba825b9b14a8b04526f7b6565478d088f63767adc9c1ac6
+dispatch:
+  group_by: task_id
+  order_seed: 20261202
