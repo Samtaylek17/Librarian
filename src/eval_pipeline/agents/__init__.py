@@ -138,6 +138,20 @@ def _make_boad_librarian_caveman(**kwargs: Any) -> BOADLibrarianMASRunner:
     )
 
 
+def _force_streak(key: str, kwargs: dict[str, Any]) -> None:
+    """Study arms run the orchestrator's streak loop (spec 0012, AC-92)."""
+    passed = kwargs.setdefault("orchestrator_text_turns", "streak")
+    if passed != "streak":
+        raise ValueError(f"{key} forces orchestrator_text_turns='streak'; got {passed!r}")
+
+
+def _make_boad_librarian_caveman_streak(**kwargs: Any) -> BOADLibrarianMASRunner:
+    """The FALCON study control: ``boad_librarian_caveman`` plus the
+    orchestrator's streak loop (spec 0012). The published key is unchanged."""
+    _force_streak("boad_librarian_caveman_streak", kwargs)
+    return _make_boad_librarian_caveman(**kwargs)
+
+
 def _make_reprise(**kwargs: Any) -> BOADLibrarianMASRunner:
     kwargs.update(execution_ledger=True, caveman_level="full", thrift=False)
     return _make_boad_librarian_caveman(**kwargs)
@@ -149,6 +163,7 @@ def _make_falcon(mode: str, key: str, **kwargs: Any) -> FalconMASRunner:
     passed = kwargs.setdefault("falcon_mode", mode)
     if passed != mode:
         raise ValueError(f"{key} forces falcon_mode={mode!r}; got {passed!r}")
+    _force_streak(key, kwargs)
     kwargs.update(caveman_level="full", thrift=False, execution_ledger=False)
     return FalconMASRunner(
         base_agent_builder=build_openhands_agent,
@@ -296,6 +311,7 @@ AGENT_REGISTRY: dict[str, Callable | type] = {
     "thrift": _make_thrift,
     "reprise": _make_reprise,
     "boad_librarian_caveman": _make_boad_librarian_caveman,
+    "boad_librarian_caveman_streak": _make_boad_librarian_caveman_streak,
     "falcon_validation": _make_falcon_validation,
     "falcon_prose": _make_falcon_prose,
     "falcon_graph": _make_falcon_graph,

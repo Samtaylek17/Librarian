@@ -68,6 +68,7 @@ from eval_pipeline.agents.openhands import (
     make_view_only_str_replace_editor,
 )
 from eval_pipeline.agents.runtime import CreateMode
+from eval_pipeline.agents.runtime.text_only_policy import StreakNudgePolicy
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,12 @@ class BOADLibrarianConfig:
     last_n_observations: int | dict[str, int] | None = None
     thrift: bool = False
     execution_ledger: bool = False
+    # Spec 0012: "per_episode" is the published loop; "streak" gives the
+    # orchestrator two nudges per streak of text only turns, capped at 10.
+    orchestrator_text_turns: str = "per_episode"
+
+
+ORCHESTRATOR_TEXT_TURNS = ("per_episode", "streak")
 
 
 # ── II. SUB-AGENTS ───────────────────────────────────────────────────────
@@ -129,6 +136,36 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
     CAVEMAN_ROLES = ("orchestrator", "issue_analyzer", "librarian")
     LIBRARIAN_ID = "librarian"
     SUBAGENTS = SUBAGENTS
+
+    def _post_init(self, kwargs) -> None:
+        super()._post_init(kwargs)
+        if self.orchestrator_text_turns not in ORCHESTRATOR_TEXT_TURNS:
+            raise ValueError(f"unknown orchestrator_text_turns {self.orchestrator_text_turns!r}")
+        self._text_turns: StreakNudgePolicy | None = None
+
+    def _orchestrator_policy(self):
+        """The orchestrator's text only policy (spec 0012, AC-91)."""
+        if self.orchestrator_text_turns != "streak":
+            self._text_turns = None
+            return NudgePolicy(max_retries=2)
+        self._text_turns = StreakNudgePolicy(
+            on_final=self._text_end_gate(), reminder=self._text_end_reminder(),
+        )
+        return self._text_turns
+
+    def _text_end_gate(self):
+        """Async callable deciding a final text end, or None to end the run
+        (the control). FALCON routes it through the submit gate."""
+        return None
+
+    def _text_end_reminder(self) -> str | None:
+        return None
+
+    def _extra_raw_output(self) -> dict:
+        extra = dict(super()._extra_raw_output())
+        if self._text_turns is not None:
+            extra["orchestrator_text_turns"] = self._text_turns.record()
+        return extra
 
     # Extension hooks for runners that add episode tools (FALCON, spec 0004).
     # Defaults are no-ops, so this runner's prompts and tools are unchanged.
@@ -336,11 +373,13 @@ class BOADLibrarianMASRunner(LibrarianRoleMixin, MASRunnerBase):
             work_dir=work_dir, problem_statement=instruction, plan=plan,
         )
 
+        orch_policy = self._orchestrator_policy()
+
         async def _execute_orch(inst, hooks):
             return await executor.execute_one(
                 agent=orchestrator, input=first_user_msg, hooks=hooks,
                 max_turns=self.max_iterations,
-                text_only_policy=NudgePolicy(max_retries=2),
+                text_only_policy=orch_policy,
             )
 
         print(f"[{self.label}] Running orchestrator...")

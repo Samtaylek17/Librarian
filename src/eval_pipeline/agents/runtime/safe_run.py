@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from typing import Any
 
@@ -85,10 +86,28 @@ async def safe_runner_run(
     max_retries = kwargs.pop("max_model_errors", 3)
     policy = text_only_policy or TerminatePolicy()
     text_only_attempt = 0
+    # Spec 0012 (AC-104): a policy that counts turns gives every rerun the
+    # turns left in one budget, counted on every model call. Other policies
+    # keep today's loop unchanged.
+    counts_turns = bool(getattr(policy, "counts_turns", False))
+    rollback_hooks = kwargs.get("hooks")
+    budget = int(kwargs["max_turns"])
+    if counts_turns:
+        from eval_pipeline.agents.runtime.multi_hooks import _MultiHooks
+
+        children = [policy.turn_counter()] + ([rollback_hooks] if rollback_hooks is not None else [])
+        kwargs["hooks"] = _MultiHooks(children)
 
     while True:
         did_rollback = False
         for attempt in range(max_retries + 1):
+            if counts_turns:
+                left = policy.turns_left(budget)
+                if left <= 0:
+                    from agents.exceptions import MaxTurnsExceeded
+
+                    raise MaxTurnsExceeded(f"Max turns ({budget}) exceeded")
+                kwargs["max_turns"] = left
             try:
                 try:
                     result = await Runner.run(agent, input_data, **kwargs)
@@ -127,7 +146,7 @@ async def safe_runner_run(
                     "role": "user",
                     "content": nudge,
                 })
-                _reset_rollback_hooks(kwargs.get("hooks"))
+                _reset_rollback_hooks(rollback_hooks)
                 logger.warning(
                     "Rolled back %s (rollback %d). New input length=%d.",
                     f"{sr.rollback_turns} turns" if sr.rollback_turns > 0 else "to checkpoint",
@@ -164,9 +183,18 @@ async def safe_runner_run(
         if did_rollback:
             continue
 
-        if not _terminated_without_tool_call(result):
+        ended_text_only = (
+            policy.ended_without_tool_call(result) if counts_turns
+            else _terminated_without_tool_call(result)
+        )
+        if not ended_text_only:
+            if counts_turns:
+                policy.note_tool_end()
             return result
-        action, payload = policy.handle(result, text_only_attempt)
+        outcome = policy.handle(result, text_only_attempt)
+        if inspect.isawaitable(outcome):
+            outcome = await outcome
+        action, payload = outcome
         if action == "terminate":
             return result
         if action == "retry":

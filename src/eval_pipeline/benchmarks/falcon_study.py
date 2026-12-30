@@ -46,7 +46,8 @@ ORDER_SEED = 20261202
 DISPATCH = {"group_by": "task_id", "order_seed": ORDER_SEED}
 CALIBRATION_AGENT = "falcon_graph"
 CALIBRATION_SEEDS = (0, 1, 2)
-SCORED_ARMS = ("boad_librarian_caveman", "falcon_validation", "falcon_prose",
+# Spec 0012, AC-100: the control runs the same orchestrator loop as FALCON.
+SCORED_ARMS = ("boad_librarian_caveman_streak", "falcon_validation", "falcon_prose",
                "falcon_graph", "falcon")
 SCORED_SEED = 0
 RANKED_ARM = "falcon"

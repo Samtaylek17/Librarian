@@ -119,11 +119,20 @@ spec [0004](../specs/0004-falcon-executable-diagnosis/index.md) · code in `src/
     - [x] Prose arm on the graph prompt: same prompt and tool, graph shown as text and never run, ordered card (AC-56 to AC-60)
     - [x] Development task draw: exclusions, Verified proportional quotas, hash order, gold check on the episode image, moves, check log, manifest (AC-61 to AC-66)
     - [x] Running development tasks from the snapshot file and by image digest (AC-67)
+  - [ ] Orchestrator turns without a tool call: streak nudges with empty responses counted and a cap of 10, the final end through the submit gate, the control key `boad_librarian_caveman_streak`, and the smoke and debug episode before freeze 3 (spec [0012](../specs/0004-falcon-executable-diagnosis/0012-orchestrator-text-turns.md), AC-91 to AC-104)
+    - [x] Switch, `StreakNudgePolicy`, one turn budget counted on every model call, the new key, the `text_end` gate trigger, records at schema 10, the episode record, and `finish_reason` and `reasoning_chars` on every call; tests in `tests/test_orchestrator_text_turns.py` (AC-91 to AC-100, AC-104)
+    - [ ] Smoke run and debug episode, then freeze 3 and a fresh `s0` (AC-101 to AC-103)
+  - [ ] Model call limits: a 20,480 output token cap on every study arm call, at most two read timeout retries then a `model_call_timeout` end, a capped tool call rejected, and every call and attempt recorded in every key (spec [0013](../specs/0004-falcon-executable-diagnosis/0013-model-call-limits.md), AC-105 to AC-115)
+    - [ ] Switch, cap, timeout limit, `ModelCallTimeout` end handling, the call list, and the `model_calls` record; tests in `tests/test_model_call_limits.py` (AC-105 to AC-112)
+    - [ ] Serving check (orphans, long prompt 400) and the smoke rerun, then freeze 3 with spec 0012 (AC-113 to AC-115)
+  - [ ] Run seeds are labels: episodes record the run's real seed, sampling stays unseeded and is stated so, `sampling_seeded` recorded and checked by the study freeze, a guard test (spec [0014](../specs/0004-falcon-executable-diagnosis/0014-run-seeds-labels.md), AC-116 to AC-122)
+    - [ ] Real seed in results, `sampling_seeded`, the bounded seed removal, freeze checks, corrected text, and `tests/test_run_seeds.py`, then freeze 3 with specs 0012 and 0013 (AC-116 to AC-122)
   - [ ] Pinned inputs, separate calibration and scored development tasks, and component comparisons (AC-8, AC-9, AC-10, AC-12); setup and freeze follow spec [0010](../specs/0004-falcon-executable-diagnosis/0010-study-setup-freeze.md), AC-68 to AC-81
     - [x] Gemma 4 as the study model, and generated matrices with the explicit base, `images` map, and `agent_fields` (AC-68 to AC-72); debug run on sphinx 7350 started the agent container by digest
     - [x] Freeze records, the `run_matrix.py --freeze` preflight, episode freeze records, and grouped dispatch (AC-73, AC-74, AC-78, AC-80, AC-81)
     - [x] Study freeze with the calibration stopping rule and the invalid JSON gate, plus Verified pins by registry query (AC-75 to AC-77, AC-79)
     - [x] Grading on the pinned image: digest named `pin-` tag, harness check and record, study freeze refusal, before freeze 1 (spec [0011](../specs/0004-falcon-executable-diagnosis/0011-grading-pinned-image.md), AC-82 to AC-90)
+    - [ ] Energy window quiet check: a request still running when short episodes start or end leaves their window invalid; fix before the scored run (from spec 0012, Follow-up)
     - [ ] Run it: freeze 1, calibration passes, cost table, freeze 2, then the 30 scored tasks on all five arms (AC-74 to AC-77)
   - [ ] Paired analyzer, frozen pilot, and conditional continuation to 500 tasks (AC-9, AC-10, AC-11, AC-12)
 - [ ] Verify it: `/check verify FALCON executable diagnosis`
@@ -182,6 +191,8 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **FALCON extensions (from spec 0004)**: learned downstream repair savings, cross task diagnostic memory, and model mixtures remain outside the first executable diagnosis experiment. An inconclusive accuracy result needs a separately designed follow up study.
 - **FALCON capture follow ups (from spec 0007)**: reusing a snapshot across validations with identical fingerprints, only if measured counts show capture still matters.
 - **FALCON related test follow ups (from spec 0008)**: resolving relative imports when choosing test files, only if the calibration report shows missed files.
+- **`run_matrix.py --server-pool` help text (from spec 0012)**: it says unset means local docker only, but the default pool file is loaded; fix with the first scripts change after the study, since `scripts/` is frozen.
+- **Empty turns in the HTTP log merge (from spec 0012)**: carry the chat completion id on `provider_data` so `_merge_live_http` keeps empty turn records instead of deleting them; logging only, with the first logging change after the study.
 
 ## Legend
 

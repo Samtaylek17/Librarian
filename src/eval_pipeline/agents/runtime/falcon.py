@@ -24,7 +24,7 @@ from typing import Any, Iterable
 # 6: ``related_check`` and what opened each round (spec 0008).
 # 9: round ``estimates`` (ranked arm) and ``prose`` (prose arm), spec 0004 step 3;
 #    ``prose`` is ``{card_bytes, truncated}`` since spec 0009.
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 RESERVED_SCRATCH = ".falcon"
 VALIDATION_KINDS = ("pytest", "unittest", "reproduction")
 FALCON_MODES = ("validation", "prose", "fixed", "ranked")
@@ -608,11 +608,13 @@ class RoundAllowance:
 
 @dataclass
 class GateDecision:
-    """One orchestrator ``submit`` call seen by the submit gate."""
+    """One attempted submit seen by the submit gate: an orchestrator
+    ``submit`` call, or the final end of its text only turns (spec 0012)."""
 
     gate_id: str
     episode_id: str
-    tool_call_id: str | None
+    tool_call_id: str | None  # null for a "text_end"
+    trigger: str  # "submit_call" | "text_end"
     repair_fingerprint: str | None
     decision: str  # "withheld" | "allowed" | "skipped"
     reason: str

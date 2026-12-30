@@ -192,6 +192,7 @@ class VllmLLM:
         max_retries = self._max_manual_retries
 
         from eval_pipeline.agents.observability.hooks import (
+            LAST_RESPONSE_META,
             SUCCESS_ATTEMPT_WINDOW,
         )
 
@@ -207,6 +208,7 @@ class VllmLLM:
             enforce_llm_agent_gate()
 
             SUCCESS_ATTEMPT_WINDOW.set(None)
+            LAST_RESPONSE_META.set(None)
 
             # Per model role order fix (e.g. Devstral) before the request is
             # sent, logged, or rendered, so every record matches the wire.
@@ -261,6 +263,7 @@ class VllmLLM:
                     captured_exc = None
                     # ``"}`` truncated. The SDK stores this verbatim
                     self._repair_broken_tool_call_args(resp)
+                    LAST_RESPONSE_META.set(self._response_meta(resp))
                     if e_start_hdr is not None and e_end_hdr is not None:
                         win_start = e_start_hdr["t"]
                         win_end = e_end_hdr["t"]
@@ -464,6 +467,30 @@ class VllmLLM:
             return None
 
     @staticmethod
+    def _response_meta(resp) -> dict:
+        """``finish_reason`` and ``reasoning_chars`` of a chat completion
+        (spec 0012, AC-98). ``reasoning_chars`` is the length of
+        ``message.reasoning``, else ``message.reasoning_content``: 0 when a
+        field is present but empty, None when neither is present."""
+        meta: dict = {"finish_reason": None, "reasoning_chars": None}
+        try:
+            choice = (getattr(resp, "choices", None) or [None])[0]
+            if choice is None:
+                return meta
+            meta["finish_reason"] = getattr(choice, "finish_reason", None)
+            msg = getattr(choice, "message", None)
+            if msg is None:
+                return meta
+            dump = msg.model_dump() if hasattr(msg, "model_dump") else dict(msg)
+            present = [k for k in ("reasoning", "reasoning_content") if k in dump]
+            if present:
+                text = next((dump[k] for k in present if dump[k]), "")
+                meta["reasoning_chars"] = len(text) if isinstance(text, str) else len(str(text))
+        except Exception:
+            pass
+        return meta
+
+    @staticmethod
     def _extract_reasoning(resp_body: dict | None) -> str | None:
         """Pull the model's chain-of-thought from vLLM's response.
 
@@ -532,11 +559,22 @@ class VllmLLM:
                 ctk = model_settings.extra_body.setdefault("chat_template_kwargs", {})
                 for k, v in tek_ctk.items():
                     ctk.setdefault(k, v)
-        return await self._inner.get_response(
+        from eval_pipeline.agents.observability.hooks import LAST_RESPONSE_META
+
+        LAST_RESPONSE_META.set(None)
+        response = await self._inner.get_response(
             system_instructions, input, model_settings, tools,
             output_schema, handoffs, tracing, previous_response_id,
             conversation_id, prompt,
         )
+        meta = LAST_RESPONSE_META.get() or {"finish_reason": None, "reasoning_chars": None}
+        try:
+            data = dict(getattr(response, "provider_data", None) or {})
+            data.update(meta)
+            response.provider_data = data
+        except Exception:
+            pass
+        return response
 
     def __getattr__(self, name):
         return getattr(self._inner, name)

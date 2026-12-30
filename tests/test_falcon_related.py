@@ -369,7 +369,7 @@ async def test_new_failure_opens_a_round_and_is_shown(tmp_path):
     assert "python r.py" not in s.context and f"{fr.OUTDATED_NOTE}\n</failed_related_tests>" in s.context
     assert s.probes()[0]["setup"] == ""
     saved = json.loads((tmp_path / "falcon.json").read_text())
-    assert saved["schema_version"] == 9 and saved["rounds"][0]["trigger_source"] == "related_tests"
+    assert saved["schema_version"] == 10 and saved["rounds"][0]["trigger_source"] == "related_tests"
     cov = saved["coverage"]
     assert cov["rounds_by_trigger_source"] == {"related_tests": 1}
     assert cov["related_checks"]["completed"] == cov["related_checks"]["with_new_failures"] == 1

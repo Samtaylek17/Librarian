@@ -51,6 +51,10 @@ class LLMStats:
     started_at: float | None = None
     ended_at: float | None = None
     error: str | None = None
+    # Spec 0012, AC-98: from the chat completion already received; null when
+    # the response has no such field.
+    finish_reason: str | None = None
+    reasoning_chars: int | None = None
 
 
 @dataclass

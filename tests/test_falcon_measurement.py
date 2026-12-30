@@ -118,7 +118,8 @@ PUBLISHED_AND_EXISTING = {
 def test_existing_keys_unchanged_and_falcon_keys_added():
     assert PUBLISHED_AND_EXISTING <= set(AGENT_REGISTRY)
     assert set(AGENT_REGISTRY) - PUBLISHED_AND_EXISTING == {
-        "falcon_validation", "falcon_prose", "falcon_graph", "falcon"}
+        "falcon_validation", "falcon_prose", "falcon_graph", "falcon",
+        "boad_librarian_caveman_streak"}
     control = create_agent("boad_librarian_caveman")
     assert type(control) is BOADLibrarianMASRunner
 

@@ -64,6 +64,7 @@ _REGISTRY_KEYS = {
     "falcon_prose",
     "falcon_graph",
     "falcon",
+    "boad_librarian_caveman_streak",
 }
 
 _SPAN = ("/testbed/pkg/mod.py", 10, 20)

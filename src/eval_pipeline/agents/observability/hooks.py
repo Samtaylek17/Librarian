@@ -27,6 +27,12 @@ from eval_pipeline.agents.tools._state import (
 SUCCESS_ATTEMPT_WINDOW: contextvars.ContextVar[dict | None] = (
     contextvars.ContextVar("SUCCESS_ATTEMPT_WINDOW", default=None)
 )
+# Spec 0012, AC-98: ``finish_reason`` and ``reasoning_chars`` of the last
+# chat completion, set by ``VllmLLM``'s create wrapper and moved onto the
+# model response's ``provider_data`` by ``VllmLLM.get_response``.
+LAST_RESPONSE_META: contextvars.ContextVar[dict | None] = (
+    contextvars.ContextVar("LAST_RESPONSE_META", default=None)
+)
 
 try:
     from agents import RunHooks as _RunHooksBase
@@ -353,6 +359,10 @@ class LLMCallLogHooks(_RunHooksBase):
                 cache_hit_ratio = (dh / dq) if dq > 0 else None
         self._cache_start = None
 
+        provider_data = getattr(response, "provider_data", None)
+        if not isinstance(provider_data, dict):
+            provider_data = {}
+
         raw_output: list[dict] = []
         action: list[dict] = []
         text_parts: list[str] = []
@@ -400,6 +410,8 @@ class LLMCallLogHooks(_RunHooksBase):
                 cache_hit_ratio=cache_hit_ratio,
                 started_at=started_at_use,
                 ended_at=ended_at,
+                finish_reason=provider_data.get("finish_reason"),
+                reasoning_chars=provider_data.get("reasoning_chars"),
             ),
             observations=[],
         )

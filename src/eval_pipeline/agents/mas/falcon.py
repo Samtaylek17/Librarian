@@ -277,6 +277,11 @@ class _EpisodeState:
                         Counter((g.decision, g.reason) for g in self.gate_decisions).items())
                 },
                 "submits_withheld": sum(g.decision == "withheld" for g in self.gate_decisions),
+                # Spec 0012: decisions by trigger, for the AC-101 smoke report.
+                "gate_decisions_by_trigger": {
+                    f"{t}:{d}": n for (t, d), n in sorted(
+                        Counter((g.trigger, g.decision) for g in self.gate_decisions).items())
+                },
                 # Spec 0006: how often the model misses the observation contract.
                 "probes_dropped": sum(len(r.dropped_probes) for r in self.rounds),
                 # Spec 0009, AC-59: prose cards cut at the cap, read per arm.
@@ -392,7 +397,10 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             logger.warning("falcon persist failed: %s", e)
 
     def _extra_raw_output(self) -> dict[str, Any]:
-        return {"falcon": self._falcon.to_dict()} if self._falcon else {}
+        extra = super()._extra_raw_output()
+        if self._falcon:
+            extra["falcon"] = self._falcon.to_dict()
+        return extra
 
     # ── hooks ────────────────────────────────────────────────────────────
     async def _prepare_episode(self, work_dir, runtime, mr) -> None:
@@ -511,13 +519,32 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             st = runner._falcon
             if st is None:
                 return await invoke(ctx, raw_input)
-            decision = await runner._gate_submit(st, getattr(ctx, "tool_call_id", None))
+            decision = await runner._gate_submit(
+                st, getattr(ctx, "tool_call_id", None), trigger="submit_call",
+            )
             if decision.decision == "withheld":
                 return SUBMIT_REMINDER
             return await invoke(ctx, raw_input)
         return gated
 
-    async def _gate_submit(self, st: _EpisodeState, call_id: str | None) -> GateDecision:
+    def _text_end_gate(self):
+        return self._gate_text_end
+
+    def _text_end_reminder(self) -> str | None:
+        return SUBMIT_REMINDER
+
+    async def _gate_text_end(self) -> str:
+        """The final end of the orchestrator's text only turns, treated as
+        an attempted submit (spec 0012, AC-95). ``"continue"`` after
+        ``withheld`` (the policy sends ``SUBMIT_REMINDER``), else ``"end"``."""
+        st = self._falcon
+        if st is None:
+            return "end"
+        decision = await self._gate_submit(st, None, trigger="text_end")
+        return "continue" if decision.decision == "withheld" else "end"
+
+    async def _gate_submit(self, st: _EpisodeState, call_id: str | None,
+                           *, trigger: str) -> GateDecision:
         # The lock covers only the workspace read and the decision; it never
         # nests with a validation.
         async with st.lock:
@@ -539,7 +566,8 @@ class FalconMASRunner(BOADLibrarianMASRunner):
             )
             record = GateDecision(
                 gate_id=f"{st.episode_id}-g{len(st.gate_decisions) + 1}", episode_id=st.episode_id,
-                tool_call_id=call_id, repair_fingerprint=fingerprint, decision=decision,
+                tool_call_id=call_id, trigger=trigger, repair_fingerprint=fingerprint,
+                decision=decision,
                 reason=reason, matched_validation_id=matched, remaining_seconds=remaining,
             )
             st.gate_decisions.append(record)

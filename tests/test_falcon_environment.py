@@ -274,7 +274,7 @@ async def test_environment_failed_is_blocked_and_not_validated(tmp_path):
     saved = st.to_dict()
     assert saved["coverage"]["environment_failed"] == 1
     assert saved["coverage"]["validations_by_role_status"] == {"orchestrator:environment_failed": 1}
-    assert saved["schema_version"] == SCHEMA_VERSION == 9
+    assert saved["schema_version"] == SCHEMA_VERSION == 10
     assert saved["validations"][0]["environment"]["preamble_status"] == "startup_file_failed"
 
 
